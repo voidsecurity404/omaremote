@@ -1,0 +1,467 @@
+// Package config loads, validates and atomically saves Omaremote's settings.
+//
+// Two files live in the config directory, both 0600 inside a 0700 folder:
+// config.json holds ordinary settings, secrets.json the bot token, the PIN
+// hash and the other credentials. They are separate so the settings can be
+// shown, diffed and backed up without ever printing a secret.
+package config
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+
+	"omaremote/internal/paths"
+)
+
+// Tunnel providers.
+const (
+	TunnelCloudflared = "cloudflared"
+	TunnelManual      = "manual"
+	TunnelNone        = "none"
+)
+
+// Config is the user-editable settings file.
+type Config struct {
+	AdminID     int64          `json:"admin_id"`
+	Language    string         `json:"language"`
+	Autostart   bool           `json:"autostart"`
+	DeviceName  string         `json:"device_name,omitempty"`
+	TelegramAPI string         `json:"telegram_api,omitempty"`
+	Tunnel      TunnelConfig   `json:"tunnel"`
+	Security    SecurityConfig `json:"security"`
+	Alerts      AlertsConfig   `json:"alerts"`
+	Shell       ShellConfig    `json:"shell"`
+	Files       FilesConfig    `json:"files"`
+	Privacy     PrivacyConfig  `json:"privacy"`
+	Macros      []Macro        `json:"macros"`
+}
+
+// TunnelConfig decides how the WebApp is reached from the internet.
+type TunnelConfig struct {
+	Provider        string `json:"provider"`
+	PublicURL       string `json:"public_url,omitempty"`
+	ListenAddr      string `json:"listen_addr"`
+	CloudflaredPath string `json:"cloudflared_path,omitempty"`
+}
+
+// SecurityConfig tunes WebApp authentication.
+type SecurityConfig struct {
+	ElevationMinutes      int  `json:"elevation_minutes"`
+	SessionIdleMinutes    int  `json:"session_idle_minutes"`
+	SessionMaxHours       int  `json:"session_max_hours"`
+	InitDataMaxAgeMinutes int  `json:"init_data_max_age_minutes"`
+	AllowShellInChat      bool `json:"allow_shell_in_chat"`
+}
+
+// AlertsConfig selects which events are pushed to Telegram.
+type AlertsConfig struct {
+	Online               bool    `json:"online"`
+	Power                bool    `json:"power"`
+	Battery              bool    `json:"battery"`
+	BatteryThreshold     int     `json:"battery_threshold"`
+	Temperature          bool    `json:"temperature"`
+	TemperatureThreshold float64 `json:"temperature_threshold"`
+	Disk                 bool    `json:"disk"`
+	DiskThreshold        int     `json:"disk_threshold"`
+	Unauthorized         bool    `json:"unauthorized"`
+	ForwardNotifications bool    `json:"forward_notifications"`
+}
+
+// ShellConfig controls one-shot commands sent from chat or the WebApp.
+type ShellConfig struct {
+	ExecShell      string `json:"exec_shell"`
+	TerminalShell  string `json:"terminal_shell,omitempty"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
+	MaxTerminals   int    `json:"max_terminals"`
+}
+
+// FilesConfig controls the file manager and uploads.
+type FilesConfig struct {
+	UploadDir     string `json:"upload_dir"`
+	MaxUploadMB   int    `json:"max_upload_mb"`
+	ShowHidden    bool   `json:"show_hidden"`
+	CameraDevice  string `json:"camera_device,omitempty"`
+	RecordSeconds int    `json:"record_seconds"`
+}
+
+// PrivacyConfig controls what the person sitting at the computer is told.
+type PrivacyConfig struct {
+	NotifyLocalSessions bool `json:"notify_local_sessions"`
+	NotifyLocalCapture  bool `json:"notify_local_capture"`
+}
+
+// Macro is a user-defined one-tap command.
+type Macro struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Icon    string `json:"icon,omitempty"`
+	Command string `json:"command"`
+	Confirm bool   `json:"confirm,omitempty"`
+}
+
+// Secrets holds credentials. It is never sent to the WebApp or printed.
+type Secrets struct {
+	BotToken      string `json:"bot_token,omitempty"`
+	PinHash       string `json:"pin_hash,omitempty"`
+	BiometricHash string `json:"biometric_hash,omitempty"`
+	PathSecret    string `json:"path_secret,omitempty"`
+}
+
+// Default returns the settings a fresh installation starts with.
+func Default() Config {
+	return Config{
+		Language:  "uz",
+		Autostart: true,
+		Tunnel: TunnelConfig{
+			Provider:   TunnelCloudflared,
+			ListenAddr: "127.0.0.1:0",
+		},
+		Security: SecurityConfig{
+			ElevationMinutes:      10,
+			SessionIdleMinutes:    30,
+			SessionMaxHours:       12,
+			InitDataMaxAgeMinutes: 60,
+			AllowShellInChat:      true,
+		},
+		Alerts: AlertsConfig{
+			Online:               true,
+			Power:                true,
+			Battery:              true,
+			BatteryThreshold:     15,
+			Temperature:          true,
+			TemperatureThreshold: 92,
+			Disk:                 true,
+			DiskThreshold:        95,
+			Unauthorized:         true,
+		},
+		Shell: ShellConfig{
+			ExecShell:      "bash",
+			TimeoutSeconds: 60,
+			MaxTerminals:   8,
+		},
+		Files: FilesConfig{
+			UploadDir:     "~/Downloads/Omaremote",
+			MaxUploadMB:   512,
+			RecordSeconds: 15,
+		},
+		Privacy: PrivacyConfig{
+			NotifyLocalSessions: true,
+			NotifyLocalCapture:  false,
+		},
+		Macros: []Macro{
+			{ID: "disk", Name: "Disk", Icon: "💾", Command: "df -h -x tmpfs -x devtmpfs -x efivarfs"},
+			{ID: "ip", Name: "IP", Icon: "🌐", Command: "ip -br -c=never address; echo; curl -s --max-time 5 https://ifconfig.me || true"},
+			{ID: "updates", Name: "Updates", Icon: "📦", Command: "checkupdates 2>/dev/null | head -50 || echo 'checkupdates is not available'"},
+		},
+	}
+}
+
+var (
+	macroIDRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	tokenRe    = regexp.MustCompile(`^[0-9]{5,16}:[A-Za-z0-9_-]{30,64}$`)
+	languages  = map[string]bool{"uz": true, "ru": true, "en": true}
+	errInvalid = errors.New("invalid configuration")
+)
+
+// ValidToken reports whether s has the shape of a Telegram bot token.
+func ValidToken(s string) bool { return tokenRe.MatchString(s) }
+
+// Normalize fills zero values with defaults and clamps out-of-range numbers.
+func (c *Config) Normalize() {
+	d := Default()
+	if !languages[c.Language] {
+		c.Language = d.Language
+	}
+	switch c.Tunnel.Provider {
+	case TunnelCloudflared, TunnelManual, TunnelNone:
+	default:
+		c.Tunnel.Provider = d.Tunnel.Provider
+	}
+	if strings.TrimSpace(c.Tunnel.ListenAddr) == "" {
+		c.Tunnel.ListenAddr = d.Tunnel.ListenAddr
+	}
+	clamp := func(v *int, lo, hi, def int) {
+		if *v == 0 {
+			*v = def
+		}
+		if *v < lo {
+			*v = lo
+		}
+		if *v > hi {
+			*v = hi
+		}
+	}
+	clamp(&c.Security.ElevationMinutes, 1, 120, d.Security.ElevationMinutes)
+	clamp(&c.Security.SessionIdleMinutes, 5, 24*60, d.Security.SessionIdleMinutes)
+	clamp(&c.Security.SessionMaxHours, 1, 7*24, d.Security.SessionMaxHours)
+	clamp(&c.Security.InitDataMaxAgeMinutes, 1, 24*60, d.Security.InitDataMaxAgeMinutes)
+	clamp(&c.Alerts.BatteryThreshold, 1, 99, d.Alerts.BatteryThreshold)
+	clamp(&c.Alerts.DiskThreshold, 50, 100, d.Alerts.DiskThreshold)
+	if c.Alerts.TemperatureThreshold <= 0 {
+		c.Alerts.TemperatureThreshold = d.Alerts.TemperatureThreshold
+	}
+	if c.Shell.ExecShell == "" {
+		c.Shell.ExecShell = d.Shell.ExecShell
+	}
+	clamp(&c.Shell.TimeoutSeconds, 1, 3600, d.Shell.TimeoutSeconds)
+	clamp(&c.Shell.MaxTerminals, 1, 32, d.Shell.MaxTerminals)
+	if strings.TrimSpace(c.Files.UploadDir) == "" {
+		c.Files.UploadDir = d.Files.UploadDir
+	}
+	clamp(&c.Files.MaxUploadMB, 1, 4096, d.Files.MaxUploadMB)
+	clamp(&c.Files.RecordSeconds, 3, 300, d.Files.RecordSeconds)
+	if c.Macros == nil {
+		c.Macros = []Macro{}
+	}
+}
+
+// Validate rejects settings that cannot work.
+func (c *Config) Validate() error {
+	if c.AdminID < 0 {
+		return fmt.Errorf("%w: admin_id must be a positive Telegram user id", errInvalid)
+	}
+	if c.Tunnel.Provider == TunnelManual {
+		if !strings.HasPrefix(c.Tunnel.PublicURL, "https://") {
+			return fmt.Errorf("%w: tunnel.public_url must start with https://", errInvalid)
+		}
+	}
+	seen := map[string]bool{}
+	for _, m := range c.Macros {
+		if !macroIDRe.MatchString(m.ID) {
+			return fmt.Errorf("%w: macro id %q must be lowercase letters, digits, - or _", errInvalid, m.ID)
+		}
+		if seen[m.ID] {
+			return fmt.Errorf("%w: duplicate macro id %q", errInvalid, m.ID)
+		}
+		seen[m.ID] = true
+		if strings.TrimSpace(m.Name) == "" || strings.TrimSpace(m.Command) == "" {
+			return fmt.Errorf("%w: macro %q needs a name and a command", errInvalid, m.ID)
+		}
+		if len(m.Name) > 64 || len(m.Command) > 4096 || len(m.Icon) > 16 {
+			return fmt.Errorf("%w: macro %q is too long", errInvalid, m.ID)
+		}
+	}
+	return nil
+}
+
+// ExpandHome turns a leading ~ into the home directory.
+func ExpandHome(p string) string {
+	if p == "~" {
+		return paths.Home()
+	}
+	if strings.HasPrefix(p, "~/") {
+		return filepath.Join(paths.Home(), p[2:])
+	}
+	return p
+}
+
+// Store guards the config and secrets files.
+type Store struct {
+	mu      sync.RWMutex
+	dir     string
+	cfg     Config
+	secrets Secrets
+}
+
+// Open loads (or initialises) the files in dir.
+func Open(dir string) (*Store, error) {
+	if err := paths.EnsureDir(dir); err != nil {
+		return nil, err
+	}
+	s := &Store{dir: dir, cfg: Default()}
+	if err := readJSON(filepath.Join(dir, "config.json"), &s.cfg); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("config.json: %w", err)
+	}
+	if err := readJSON(filepath.Join(dir, "secrets.json"), &s.secrets); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("secrets.json: %w", err)
+	}
+	s.cfg.Normalize()
+	changedSecrets := false
+	if s.secrets.PathSecret == "" {
+		s.secrets.PathSecret = RandomHex(16)
+		changedSecrets = true
+	}
+	if err := s.writeConfig(); err != nil {
+		return nil, err
+	}
+	if changedSecrets {
+		if err := s.writeSecrets(); err != nil {
+			return nil, err
+		}
+	} else if err := tighten(filepath.Join(dir, "secrets.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Reload rereads both files from disk (after an external edit).
+func (s *Store) Reload() error {
+	cfg := Default()
+	var sec Secrets
+	if err := readJSON(filepath.Join(s.dir, "config.json"), &cfg); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := readJSON(filepath.Join(s.dir, "secrets.json"), &sec); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	cfg.Normalize()
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.cfg = cfg
+	if sec.PathSecret == "" {
+		sec.PathSecret = s.secrets.PathSecret
+	}
+	s.secrets = sec
+	s.mu.Unlock()
+	return nil
+}
+
+// Dir returns the folder the files live in.
+func (s *Store) Dir() string { return s.dir }
+
+// Get returns a copy of the settings.
+func (s *Store) Get() Config {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	c := s.cfg
+	c.Macros = append([]Macro(nil), s.cfg.Macros...)
+	return c
+}
+
+// Secrets returns a copy of the credentials.
+func (s *Store) Secrets() Secrets {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.secrets
+}
+
+// Update applies fn to a copy, validates it and saves it.
+func (s *Store) Update(fn func(*Config) error) (Config, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.cfg
+	next.Macros = append([]Macro(nil), s.cfg.Macros...)
+	if err := fn(&next); err != nil {
+		return s.cfg, err
+	}
+	next.Normalize()
+	if err := next.Validate(); err != nil {
+		return s.cfg, err
+	}
+	prev := s.cfg
+	s.cfg = next
+	if err := s.writeConfig(); err != nil {
+		s.cfg = prev
+		return prev, err
+	}
+	return next, nil
+}
+
+// UpdateSecrets applies fn to the credentials and saves them.
+func (s *Store) UpdateSecrets(fn func(*Secrets) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.secrets
+	if err := fn(&next); err != nil {
+		return err
+	}
+	prev := s.secrets
+	s.secrets = next
+	if err := s.writeSecrets(); err != nil {
+		s.secrets = prev
+		return err
+	}
+	return nil
+}
+
+func (s *Store) writeConfig() error {
+	return writeJSON(filepath.Join(s.dir, "config.json"), s.cfg)
+}
+
+func (s *Store) writeSecrets() error {
+	return writeJSON(filepath.Join(s.dir, "secrets.json"), s.secrets)
+}
+
+func readJSON(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if len(strings.TrimSpace(string(b))) == 0 {
+		return nil
+	}
+	return json.Unmarshal(b, v)
+}
+
+// writeJSON replaces path atomically with 0600 permissions.
+func writeJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(name, path)
+}
+
+func tighten(path string) error {
+	st, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if st.Mode().Perm() != 0o600 {
+		return os.Chmod(path, 0o600)
+	}
+	return nil
+}
+
+// RandomHex returns n random bytes, hex encoded.
+func RandomHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}
+
+// MaskToken shows the bot id and the last four characters only.
+func MaskToken(t string) string {
+	if t == "" {
+		return ""
+	}
+	id, rest, ok := strings.Cut(t, ":")
+	if !ok || len(rest) < 4 {
+		return "••••"
+	}
+	return id + ":••••" + rest[len(rest)-4:]
+}

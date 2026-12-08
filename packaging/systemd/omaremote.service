@@ -1,0 +1,20 @@
+[Unit]
+Description=Omaremote — Telegram remote control for this Omarchy computer
+Documentation=file://%h/.local/share/doc/omaremote/README.md
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/omaremote daemon
+Restart=always
+RestartSec=3
+# The daemon finds Wayland, Hyprland and D-Bus itself; this only keeps the
+# journal readable.
+Environment=OMAREMOTE_LOG=info
+# No NoNewPrivileges: the remote terminal must be able to run sudo.
+KillMode=mixed
+TimeoutStopSec=10
+
+[Install]
+WantedBy=graphical-session.target

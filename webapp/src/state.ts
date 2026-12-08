@@ -1,0 +1,75 @@
+import { useEffect, useReducer } from 'preact/hooks'
+
+export interface Store<T> {
+  get(): T
+  set(v: T): void
+  update(fn: (v: T) => T): void
+  sub(fn: () => void): () => void
+}
+
+export function store<T>(initial: T): Store<T> {
+  let value = initial
+  const subs = new Set<() => void>()
+  return {
+    get: () => value,
+    set(v) {
+      value = v
+      subs.forEach(f => f())
+    },
+    update(fn) {
+      this.set(fn(value))
+    },
+    sub(fn) {
+      subs.add(fn)
+      return () => { subs.delete(fn) }
+    },
+  }
+}
+
+export function useStore<T>(s: Store<T>): T {
+  const [, force] = useReducer((x: number, _: void) => x + 1, 0)
+  useEffect(() => s.sub(() => force()), [s])
+  return s.get()
+}
+
+export interface Me {
+  user?: { id: number; first_name?: string; username?: string; language_code?: string }
+  token?: string
+  hostname: string
+  version: string
+  language: string
+  pin_set: boolean
+  biometric_set: boolean
+  second_factor: boolean
+  elevated: boolean
+  elevated_until?: string
+  elevation_minutes: number
+}
+
+export const meStore = store<Me | null>(null)
+
+export interface Toast { id: number; text: string; kind: 'ok' | 'err' | 'info' }
+export const toasts = store<Toast[]>([])
+let toastId = 0
+
+export function toast(text: string, kind: Toast['kind'] = 'info') {
+  const id = ++toastId
+  toasts.update(list => [...list.slice(-2), { id, text, kind }])
+  setTimeout(() => toasts.update(list => list.filter(t => t.id !== id)), kind === 'err' ? 5000 : 2600)
+}
+
+/** Polls fn every ms while the page is visible; returns a stop function. */
+export function poll(fn: () => void, ms: number): () => void {
+  let timer: number | undefined
+  let stopped = false
+  const tick = () => {
+    if (stopped) return
+    if (document.visibilityState === 'visible') fn()
+    timer = window.setTimeout(tick, ms)
+  }
+  tick()
+  return () => {
+    stopped = true
+    if (timer) clearTimeout(timer)
+  }
+}

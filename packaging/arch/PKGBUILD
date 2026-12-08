@@ -1,0 +1,35 @@
+# Maintainer: sar1k
+# Builds from a local checkout: run `makepkg -si` inside packaging/arch.
+pkgname=omaremote
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Control your Omarchy computer from Telegram: bot, WebApp panel and bar widget"
+arch=('x86_64' 'aarch64')
+license=('MIT')
+depends=('grim' 'wl-clipboard' 'wtype' 'libnotify' 'hyprland')
+optdepends=(
+  'cloudflared: public HTTPS link for the Telegram WebApp panel'
+  'gpu-screen-recorder: screen recording'
+  'ffmpeg: webcam photos'
+  'ydotool: remote mouse clicks'
+  'brightnessctl: brightness control'
+)
+makedepends=('go')
+source=()
+
+build() {
+  cd "$startdir/../.."
+  go build -trimpath -buildmode=pie -ldflags "-s -w -X omaremote/internal/version.Version=$pkgver" -o "$srcdir/omaremote" ./cmd/omaremote
+}
+
+package() {
+  local root="$startdir/../.."
+  install -Dm755 "$srcdir/omaremote" "$pkgdir/usr/bin/omaremote"
+  sed 's|%h/.local/bin/omaremote|/usr/bin/omaremote|' "$root/packaging/systemd/omaremote.service" \
+    | install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/user/omaremote.service"
+  install -d "$pkgdir/usr/share/omaremote/plugin"
+  cp -r "$root/plugin/sar1k.omaremote" "$pkgdir/usr/share/omaremote/plugin/"
+  rm -rf "$pkgdir/usr/share/omaremote/plugin/sar1k.omaremote/tests"
+  install -Dm644 "$root/README.md" "$pkgdir/usr/share/doc/omaremote/README.md"
+  install -Dm644 "$root/LICENSE" "$pkgdir/usr/share/licenses/omaremote/LICENSE"
+}

@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Browser end-to-end test: a real daemon (isolated in a temp home) against a
+# fake Telegram API, driven by headless Chromium over the DevTools protocol.
+#
+#   test/e2e/run.sh            # artifacts in a temp dir
+#   OUT=/some/dir test/e2e/run.sh
+#
+# Nothing is exposed to the internet: no tunnel runs and the WebApp listens on
+# 127.0.0.1 only. The test never presses power, panic, input or clipboard
+# buttons, so it is safe to run on your own desktop.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+OUT=${OUT:-$(mktemp -d -t omaremote-e2e.XXXXXX)}
+TOKEN="123456789:AAH-e2e_browser_test_token_000000000"
+ADMIN=4242
+SECRET="e2etestsecretpath0123456789abcdef"
+TGPORT=${TGPORT:-18081}
+WEBPORT=${WEBPORT:-18765}
+CDPPORT=${CDPPORT:-19333}
+CHROME=${CHROME:-$(command -v chromium || command -v google-chrome-stable || command -v chrome)}
+
+mkdir -p "$OUT"
+cd "$ROOT"
+go build -o "$OUT/omaremote" ./cmd/omaremote
+go build -o "$OUT/faketg" ./tools/faketg
+
+export OMAREMOTE_HOME="$OUT/home"
+rm -rf "$OMAREMOTE_HOME" "$OUT/chrome" "$OUT/shots"
+mkdir -p "$OMAREMOTE_HOME/config"
+chmod 700 "$OMAREMOTE_HOME" "$OMAREMOTE_HOME/config"
+cat > "$OMAREMOTE_HOME/config/config.json" <<EOF
+{
+  "admin_id": $ADMIN,
+  "language": "uz",
+  "autostart": true,
+  "telegram_api": "http://127.0.0.1:$TGPORT",
+  "tunnel": {"provider": "manual", "public_url": "https://127.0.0.1:1", "listen_addr": "127.0.0.1:$WEBPORT"},
+  "alerts": {"online": true, "power": false, "battery": false, "temperature": false, "disk": false, "unauthorized": true, "forward_notifications": false},
+  "privacy": {"notify_local_sessions": false, "notify_local_capture": false},
+  "files": {"upload_dir": "$OUT/uploads"}
+}
+EOF
+cat > "$OMAREMOTE_HOME/config/secrets.json" <<EOF
+{"bot_token": "$TOKEN", "path_secret": "$SECRET"}
+EOF
+chmod 600 "$OMAREMOTE_HOME/config/"*.json
+
+pids=()
+cleanup() {
+  for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
+  wait 2>/dev/null || true
+}
+trap cleanup EXIT
+
+"$OUT/faketg" -addr "127.0.0.1:$TGPORT" -token "$TOKEN" >"$OUT/faketg.log" 2>&1 &
+pids+=($!)
+"$OUT/omaremote" daemon >"$OUT/daemon.log" 2>&1 &
+pids+=($!)
+
+for _ in $(seq 1 100); do
+  curl -fsS "http://127.0.0.1:$WEBPORT/$SECRET/healthz" >/dev/null 2>&1 && break
+  sleep 0.1
+done
+curl -fsS "http://127.0.0.1:$WEBPORT/$SECRET/healthz" >/dev/null
+
+"$CHROME" --headless=new --remote-debugging-port="$CDPPORT" --user-data-dir="$OUT/chrome" \
+  --no-first-run --no-default-browser-check --disable-gpu --disable-extensions \
+  --disable-background-networking --disable-sync --metrics-recording-only --mute-audio \
+  about:blank >"$OUT/chrome.log" 2>&1 &
+pids+=($!)
+for _ in $(seq 1 100); do
+  curl -fsS "http://127.0.0.1:$CDPPORT/json/version" >/dev/null 2>&1 && break
+  sleep 0.1
+done
+
+status=0
+node "$ROOT/test/e2e/webapp.mjs" \
+  --url "http://127.0.0.1:$WEBPORT/$SECRET/" --token "$TOKEN" --admin "$ADMIN" \
+  --cdp "$CDPPORT" --tg "http://127.0.0.1:$TGPORT" --out "$OUT/shots" --home "$OUT" || status=$?
+
+echo "artifacts: $OUT"
+exit $status

@@ -1,0 +1,319 @@
+// Package web serves the Telegram WebApp and its JSON/WebSocket API.
+//
+// Every route lives under a random path prefix (secrets.path_secret), so the
+// tunnel's public URL alone reveals nothing; then every API call needs a
+// session token obtained by presenting Telegram-signed initData.
+package web
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"omaremote/internal/audit"
+	"omaremote/internal/auth"
+	"omaremote/internal/core"
+)
+
+//go:embed all:dist
+var distFS embed.FS
+
+// Server is the WebApp HTTP server.
+type Server struct {
+	host     core.Host
+	log      *slog.Logger
+	srv      *http.Server
+	ln       net.Listener
+	prefix   string
+	static   http.Handler
+	authLim  *auth.Limiter
+	links    *linkStore
+	mu       sync.Mutex
+	shutdown bool
+	sockets  map[*websocket.Conn]struct{}
+}
+
+// New creates a server bound to the path secret.
+func New(host core.Host, pathSecret string, log *slog.Logger) *Server {
+	sub, err := fs.Sub(distFS, "dist")
+	if err != nil {
+		panic(err)
+	}
+	s := &Server{
+		host:    host,
+		log:     log,
+		prefix:  "/" + pathSecret,
+		static:  http.FileServer(http.FS(sub)),
+		authLim: auth.NewLimiter(10, 10*time.Minute, 15*time.Minute),
+		links:   newLinkStore(),
+		sockets: map[*websocket.Conn]struct{}{},
+	}
+	return s
+}
+
+// Listen binds addr ("127.0.0.1:0" picks a free port) and serves in the background.
+func (s *Server) Listen(addr string) (string, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return "", err
+	}
+	s.ln = ln
+	s.srv = &http.Server{
+		Handler:           s.routes(),
+		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelDebug),
+	}
+	go func() {
+		if err := s.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			s.log.Error("web server stopped", "err", err)
+		}
+	}()
+	return ln.Addr().String(), nil
+}
+
+// Close stops the server and drops open WebSockets.
+func (s *Server) Close() {
+	s.mu.Lock()
+	s.shutdown = true
+	socks := s.sockets
+	s.sockets = map[*websocket.Conn]struct{}{}
+	s.mu.Unlock()
+	for c := range socks {
+		c.Close(websocket.StatusGoingAway, "server stopped")
+	}
+	if s.srv == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = s.srv.Shutdown(ctx)
+	_ = s.srv.Close()
+}
+
+// HealthPath is probed by the tunnel manager.
+func (s *Server) HealthPath() string { return s.prefix + "/healthz" }
+
+// Prefix is the secret path prefix ("/abcd…").
+func (s *Server) Prefix() string { return s.prefix }
+
+func (s *Server) routes() http.Handler {
+	mux := http.NewServeMux()
+	p := s.prefix
+	mux.HandleFunc("GET "+p+"/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, "ok")
+	})
+	mux.HandleFunc("GET "+p, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, p+"/", http.StatusMovedPermanently)
+	})
+	mux.Handle("GET "+p+"/", http.StripPrefix(p, s.staticHandler()))
+	mux.HandleFunc("POST "+p+"/api/auth", s.handleAuth)
+	mux.HandleFunc("GET "+p+"/api/dl/{token}", s.handleDownloadLink)
+
+	api := func(pattern string, h http.HandlerFunc) { mux.Handle(withPrefix(pattern, p), s.authed(h, false)) }
+	elevated := func(pattern string, h http.HandlerFunc) { mux.Handle(withPrefix(pattern, p), s.authed(h, true)) }
+
+	api("GET /api/me", s.handleMe)
+	api("POST /api/elevate", s.handleElevate)
+	api("POST /api/biometric/register", s.handleBiometricRegister)
+	elevated("DELETE /api/biometric", s.handleBiometricDelete)
+	api("POST /api/pin", s.handlePinSet)
+	elevated("DELETE /api/pin", s.handlePinDelete)
+	api("POST /api/logout", s.handleLogout)
+
+	api("GET /api/status", s.handleStatus)
+	api("GET /api/system", s.handleSystem)
+	api("GET /api/processes", s.handleProcesses)
+	elevated("POST /api/processes/{pid}/kill", s.handleKill)
+	api("GET /api/monitors", s.handleMonitors)
+	api("GET /api/screenshot", s.handleScreenshot)
+	api("POST /api/screenshot/telegram", s.handleScreenshotTelegram)
+	api("POST /api/power", s.handlePower)
+	api("DELETE /api/power", s.handlePowerCancel)
+	elevated("POST /api/exec", s.handleExec)
+	api("GET /api/terminals", s.handleTerminals)
+	elevated("POST /api/terminals", s.handleTerminalCreate)
+	elevated("DELETE /api/terminals/{id}", s.handleTerminalDelete)
+	mux.HandleFunc("GET "+p+"/api/ws/terminal/{id}", s.handleTerminalWS)
+	mux.HandleFunc("GET "+p+"/api/ws/screen", s.handleScreenWS)
+
+	elevated("GET /api/files", s.handleFiles)
+	elevated("POST /api/files/link", s.handleFileLink)
+	elevated("POST /api/files/upload", s.handleUpload)
+	elevated("POST /api/files/mkdir", s.handleMkdir)
+	elevated("POST /api/files/rename", s.handleRename)
+	elevated("POST /api/files/delete", s.handleDelete)
+	elevated("POST /api/files/telegram", s.handleFileTelegram)
+
+	elevated("GET /api/clipboard", s.handleClipboardGet)
+	api("POST /api/clipboard", s.handleClipboardSet)
+	api("GET /api/media", s.handleMedia)
+	api("POST /api/media", s.handleMediaAction)
+	api("GET /api/windows", s.handleWindows)
+	api("POST /api/windows", s.handleWindowAction)
+	elevated("POST /api/launch", s.handleLaunch)
+	api("POST /api/notify", s.handleNotify)
+	api("POST /api/open", s.handleOpen)
+	api("GET /api/omarchy", s.handleOmarchy)
+	api("POST /api/omarchy", s.handleOmarchyAction)
+	api("GET /api/macros", s.handleMacros)
+	elevated("PUT /api/macros", s.handleMacrosSave)
+	elevated("POST /api/macros/{id}/run", s.handleMacroRun)
+	api("GET /api/audit", s.handleAudit)
+	api("GET /api/settings", s.handleSettings)
+	api("PUT /api/settings", s.handleSettingsSave)
+	api("GET /api/sessions", s.handleSessions)
+	api("DELETE /api/sessions/{id}", s.handleSessionRevoke)
+	elevated("POST /api/camera", s.handleCamera)
+	api("POST /api/record", s.handleRecord)
+	api("GET /api/input", s.handleInputCaps)
+	elevated("POST /api/input", s.handleInput)
+	api("POST /api/panic", s.handlePanic)
+
+	return s.secure(mux)
+}
+
+func withPrefix(pattern, prefix string) string {
+	method, path, _ := strings.Cut(pattern, " ")
+	return method + " " + prefix + path
+}
+
+// secure adds security headers to every response.
+func (s *Server) secure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
+		host := r.Host
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; "+
+			"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss://"+host+" ws://"+host+"; "+
+			"frame-ancestors https://web.telegram.org https://*.telegram.org; base-uri 'none'; form-action 'none'; object-src 'none'")
+		if strings.Contains(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) staticHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/" || r.URL.Path == "/index.html":
+			w.Header().Set("Cache-Control", "no-cache")
+		case strings.HasPrefix(r.URL.Path, "/assets/"):
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		s.static.ServeHTTP(w, r)
+	})
+}
+
+type ctxKey int
+
+const sessionKey ctxKey = 1
+
+func bearer(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if t, ok := strings.CutPrefix(h, "Bearer "); ok {
+		return strings.TrimSpace(t)
+	}
+	return ""
+}
+
+// authed requires a valid session (and elevation when asked and a second
+// factor exists).
+func (s *Server) authed(h http.HandlerFunc, needElevation bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess, ok := s.host.Sessions().Get(bearer(r))
+		if !ok {
+			writeErr(w, http.StatusUnauthorized, "unauthorized", "session expired")
+			return
+		}
+		if needElevation && !s.elevated(sess) {
+			writeErr(w, http.StatusForbidden, "elevation_required", "confirm with Face ID / fingerprint or PIN")
+			return
+		}
+		ctx := context.WithValue(r.Context(), sessionKey, sess)
+		h(w, r.WithContext(ctx))
+	})
+}
+
+func (s *Server) elevated(sess auth.Session) bool {
+	if !core.NeedsSecondFactor(s.host.Store().Secrets()) {
+		return true
+	}
+	return sess.Elevated(time.Now())
+}
+
+func session(r *http.Request) auth.Session {
+	sess, _ := r.Context().Value(sessionKey).(auth.Session)
+	return sess
+}
+
+func clientIP(r *http.Request) string {
+	if ip := r.Header.Get("CF-Connecting-IP"); ip != "" && net.ParseIP(ip) != nil {
+		return ip
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"error": code, "message": msg})
+}
+
+func fail(w http.ResponseWriter, err error) {
+	writeErr(w, http.StatusBadRequest, "failed", err.Error())
+}
+
+func readJSON(r *http.Request, v any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return errors.New("invalid request body")
+	}
+	return nil
+}
+
+func (s *Server) audit(action, detail string, err error) {
+	core.Audit(s.host, audit.SourceWebApp, action, detail, err)
+}
+
+// track registers an open WebSocket so Close can end it; the returned
+// function unregisters it.
+func (s *Server) track(c *websocket.Conn) (func(), bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.shutdown {
+		return func() {}, false
+	}
+	s.sockets[c] = struct{}{}
+	return func() {
+		s.mu.Lock()
+		delete(s.sockets, c)
+		s.mu.Unlock()
+	}, true
+}

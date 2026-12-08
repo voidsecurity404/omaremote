@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Install Omaremote for the current user:
+#   ~/.local/bin/omaremote, a systemd user service, and the bar widget.
+#
+#   scripts/install.sh [path/to/omaremote-binary]
+#
+# Without an argument the binary is built from source (needs Go). The WebApp
+# is embedded in the binary, so Node is only needed to change the WebApp.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+BIN_DIR="$HOME/.local/bin"
+UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+PLUGIN_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/sar1k.omaremote"
+DOC_DIR="$HOME/.local/share/doc/omaremote"
+
+say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
+
+binary=${1:-}
+if [[ -z "$binary" ]]; then
+  command -v go >/dev/null || { warn "Go is needed to build: sudo pacman -S go"; exit 1; }
+  say "Building omaremote"
+  (cd "$ROOT" && go build -trimpath -ldflags "-s -w" -o bin/omaremote ./cmd/omaremote)
+  binary="$ROOT/bin/omaremote"
+fi
+
+say "Installing $BIN_DIR/omaremote"
+install -Dm755 "$binary" "$BIN_DIR/omaremote.new"
+mv -f "$BIN_DIR/omaremote.new" "$BIN_DIR/omaremote"
+
+say "Installing the systemd user service"
+install -Dm644 "$ROOT/packaging/systemd/omaremote.service" "$UNIT_DIR/omaremote.service"
+install -Dm644 "$ROOT/README.md" "$DOC_DIR/README.md"
+systemctl --user daemon-reload
+systemctl --user enable omaremote.service >/dev/null
+systemctl --user restart omaremote.service
+
+say "Installing the bar widget"
+rm -rf "$PLUGIN_DIR.new"
+mkdir -p "$PLUGIN_DIR.new"
+cp -r "$ROOT/plugin/sar1k.omaremote/." "$PLUGIN_DIR.new/"
+rm -rf "$PLUGIN_DIR.new/tests"
+rm -rf "$PLUGIN_DIR"
+mv "$PLUGIN_DIR.new" "$PLUGIN_DIR"
+if command -v omarchy >/dev/null; then
+  omarchy plugin validate "$PLUGIN_DIR" >/dev/null || warn "plugin validation reported a problem"
+  omarchy bar put sar1k.omaremote --section right >/dev/null 2>&1 || warn "could not add the widget to the bar; run: omarchy bar put sar1k.omaremote"
+fi
+
+if ! command -v cloudflared >/dev/null; then
+  warn "cloudflared is not installed: the chat bot works, but the WebApp panel needs it."
+  warn "Install it with: sudo pacman -S cloudflared"
+fi
+
+for _ in $(seq 1 30); do
+  "$BIN_DIR/omaremote" status >/dev/null 2>&1 && break
+  sleep 0.2
+done
+"$BIN_DIR/omaremote" status || true
+cat <<'MSG'
+
+Next: click the Omaremote icon in the bar, paste your bot token from
+@BotFather and your numeric Telegram ID (ask @userinfobot), then open your
+bot in Telegram and press Start.
+MSG

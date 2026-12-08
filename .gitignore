@@ -1,0 +1,5 @@
+/bin/
+/webapp/node_modules/
+/webapp/.vite/
+*.test
+*.out

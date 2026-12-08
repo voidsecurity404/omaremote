@@ -1,0 +1,130 @@
+import { initData } from './telegram'
+import { meStore, type Me } from './state'
+
+/** Directory the app is served from (ends with "/"), e.g. /<secret>/ */
+export const base = location.pathname.replace(/[^/]*$/, '')
+
+let token = ''
+
+export class ApiError extends Error {
+  status: number
+  code: string
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+export function sessionToken() {
+  return token
+}
+
+let authing: Promise<Me> | null = null
+
+/** Exchanges Telegram's signed initData for a session token. */
+export function authenticate(): Promise<Me> {
+  if (authing) return authing
+  authing = (async () => {
+    try {
+      const data = initData()
+      if (!data) throw new ApiError(0, 'no_init_data', 'Open this page from the Telegram bot.')
+      const res = await fetch(base + 'api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ init_data: data }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) throw new ApiError(res.status, body.error || 'auth', body.message || res.statusText)
+      token = body.token
+      meStore.set(body as Me)
+      return body as Me
+    } finally {
+      authing = null
+    }
+  })()
+  return authing
+}
+
+type Elevator = () => Promise<boolean>
+let elevator: Elevator | null = null
+/** The elevation sheet registers itself here. */
+export function setElevator(fn: Elevator | null) {
+  elevator = fn
+}
+
+/** Asks for Face ID / fingerprint / PIN. Resolves true when elevated. */
+export async function elevate(): Promise<boolean> {
+  const me = meStore.get()
+  if (me && !me.second_factor) return true
+  if (me?.elevated && me.elevated_until && new Date(me.elevated_until).getTime() > Date.now() + 5000) return true
+  return elevator ? elevator() : false
+}
+
+interface Opts {
+  body?: unknown
+  form?: FormData
+  raw?: boolean
+  signal?: AbortSignal
+  retried?: boolean
+}
+
+export async function request<T = unknown>(method: string, path: string, opts: Opts = {}): Promise<T> {
+  if (!token) await authenticate()
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
+  let body: BodyInit | undefined
+  if (opts.form) body = opts.form
+  else if (opts.body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    body = JSON.stringify(opts.body)
+  }
+  const res = await fetch(base + 'api/' + path, { method, headers, body, signal: opts.signal })
+  if (res.ok) {
+    if (opts.raw) return res as unknown as T
+    const text = await res.text()
+    return (text ? JSON.parse(text) : null) as T
+  }
+  const err = await res.json().catch(() => ({ error: 'http', message: res.statusText }))
+  if (res.status === 401 && !opts.retried) {
+    token = ''
+    await authenticate()
+    return request<T>(method, path, { ...opts, retried: true })
+  }
+  if (res.status === 403 && err.error === 'elevation_required' && !opts.retried) {
+    const me = meStore.get()
+    if (me) meStore.set({ ...me, elevated: false, elevated_until: undefined })
+    if (await elevate()) return request<T>(method, path, { ...opts, retried: true })
+    throw new ApiError(403, 'elevation_cancelled', '')
+  }
+  throw new ApiError(res.status, err.error || 'http', err.message || res.statusText)
+}
+
+export const get = <T>(path: string, signal?: AbortSignal) => request<T>('GET', path, { signal })
+export const post = <T>(path: string, body?: unknown) => request<T>('POST', path, { body: body ?? {} })
+export const put = <T>(path: string, body?: unknown) => request<T>('PUT', path, { body })
+export const del = <T>(path: string, body?: unknown) => request<T>('DELETE', path, body === undefined ? {} : { body })
+
+export async function blob(path: string, method = 'GET'): Promise<Blob> {
+  const res = await request<Response>(method, path, { raw: true, ...(method === 'POST' ? { body: {} } : {}) })
+  return res.blob()
+}
+
+export function wsURL(path: string): string {
+  const u = new URL(base + 'api/' + path, location.href)
+  u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'
+  return u.toString()
+}
+
+/** Opens an authenticated WebSocket (token carried as a subprotocol). */
+export async function openSocket(path: string): Promise<WebSocket> {
+  if (!token) await authenticate()
+  const ws = new WebSocket(wsURL(path), ['omaremote', token])
+  ws.binaryType = 'arraybuffer'
+  return ws
+}
+
+export function errorText(e: unknown): string {
+  if (e instanceof ApiError) return e.message || e.code
+  if (e instanceof Error) return e.message
+  return String(e)
+}

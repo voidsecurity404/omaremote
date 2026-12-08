@@ -1,0 +1,401 @@
+// Click-through test of the Omaremote WebApp in headless Chromium, speaking the
+// DevTools protocol directly (Node 22+ has WebSocket and fetch built in).
+//
+// telegram-web-app.js is intercepted and replaced by a stub that signs real
+// initData with the test bot token, so the server-side HMAC check runs for
+// real. The stub's confirm/popup answer "cancel" unless a step opts in.
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') ? [...a, [v.slice(2), arr[i + 1]]] : a), []))
+const { url, token, admin, cdp, out, tg, home } = args
+fs.mkdirSync(out, { recursive: true })
+
+// ---------- CDP plumbing ----------
+const target = await (await fetch(`http://127.0.0.1:${cdp}/json/new?about:blank`, { method: 'PUT' })).json()
+const ws = new WebSocket(target.webSocketDebuggerUrl)
+await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej })
+let seq = 0
+const pending = new Map()
+const listeners = new Map()
+ws.onmessage = ev => {
+  const m = JSON.parse(ev.data)
+  if (m.id && pending.has(m.id)) {
+    const { resolve, reject } = pending.get(m.id)
+    pending.delete(m.id)
+    m.error ? reject(new Error(`${m.error.message} ${m.error.data ?? ''}`)) : resolve(m.result)
+  } else if (m.method) {
+    for (const fn of listeners.get(m.method) ?? []) fn(m.params)
+  }
+}
+const send = (method, params = {}) => new Promise((resolve, reject) => {
+  const id = ++seq
+  pending.set(id, { resolve, reject })
+  ws.send(JSON.stringify({ id, method, params }))
+})
+const on = (method, fn) => listeners.set(method, [...(listeners.get(method) ?? []), fn])
+
+// ---------- Telegram stub ----------
+function signInitData() {
+  const fields = {
+    auth_date: String(Math.floor(Date.now() / 1000)),
+    query_id: 'AAE2E' + crypto.randomBytes(4).toString('hex'),
+    user: JSON.stringify({ id: Number(admin), first_name: 'Admin', username: 'admin', language_code: 'uz' }),
+  }
+  const dcs = Object.keys(fields).sort().map(k => `${k}=${fields[k]}`).join('\n')
+  const secret = crypto.createHmac('sha256', 'WebAppData').update(token).digest()
+  const hash = crypto.createHmac('sha256', secret).update(dcs).digest('hex')
+  const p = new URLSearchParams(fields)
+  p.set('hash', hash)
+  return p.toString()
+}
+
+function stub() {
+  return `(() => {
+  const initData = ${JSON.stringify(signInitData())};
+  const calls = window.__tgCalls = [];
+  window.__confirmAnswer = false; window.__popupAnswer = '';
+  const theme = {bg_color:'#17212b', secondary_bg_color:'#0e1621', text_color:'#f5f5f5', hint_color:'#708499', link_color:'#6ab3f3',
+    button_color:'#5288c1', button_text_color:'#ffffff', section_bg_color:'#17212b', section_header_text_color:'#6ab3f3',
+    destructive_text_color:'#ec3942', accent_text_color:'#6ab2f2', subtitle_text_color:'#708499', header_bg_color:'#17212b'};
+  for (const [k, v] of Object.entries(theme)) document.documentElement.style.setProperty('--tg-theme-' + k.replaceAll('_', '-'), v);
+  const cmp = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+  const KEY = 'stub.biometric';
+  const bm = {
+    isInited: false, isBiometricAvailable: true, biometricType: 'face', isAccessRequested: false, isAccessGranted: false,
+    get isBiometricTokenSaved() { return !!localStorage.getItem(KEY); },
+    init(cb) { this.isInited = true; setTimeout(() => cb && cb(), 5); },
+    requestAccess(p, cb) { calls.push(['bio.requestAccess']); this.isAccessRequested = this.isAccessGranted = true; setTimeout(() => cb && cb(true), 5); },
+    authenticate(p, cb) { calls.push(['bio.authenticate']); const t = localStorage.getItem(KEY); setTimeout(() => cb && cb(!!t, t || undefined), 5); },
+    updateBiometricToken(t, cb) { calls.push(['bio.update', t ? 'set' : 'clear']); t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); setTimeout(() => cb && cb(true), 5); },
+    openSettings() { calls.push(['bio.openSettings']); },
+  };
+  window.Telegram = { WebApp: {
+    initData, initDataUnsafe: { user: { id: ${Number(admin)}, first_name: 'Admin', language_code: 'uz' } },
+    version: '8.0', platform: 'android', colorScheme: 'dark', isExpanded: true, isFullscreen: false,
+    ready() { calls.push(['ready']); }, expand() { calls.push(['expand']); }, close() { calls.push(['close']); },
+    isVersionAtLeast(v) { return cmp('8.0', v) >= 0; },
+    setHeaderColor() {}, setBackgroundColor() {}, setBottomBarColor() {}, enableClosingConfirmation() {}, disableVerticalSwipes() {},
+    requestFullscreen() { this.isFullscreen = true; }, exitFullscreen() { this.isFullscreen = false; },
+    showConfirm(msg, cb) { calls.push(['confirm', msg]); setTimeout(() => cb(window.__confirmAnswer), 5); },
+    showAlert(msg, cb) { calls.push(['alert', msg]); cb && cb(); },
+    showPopup(p, cb) { calls.push(['popup', p.title, p.message]); setTimeout(() => cb && cb(window.__popupAnswer), 5); },
+    downloadFile(p, cb) { calls.push(['download', p.url, p.file_name]); cb && cb(true); },
+    openLink(u) { calls.push(['openLink', u]); },
+    onEvent() {}, offEvent() {},
+    HapticFeedback: { impactOccurred() {}, notificationOccurred() {}, selectionChanged() {} },
+    BackButton: { isVisible: false, show() { this.isVisible = true; }, hide() { this.isVisible = false; }, onClick(cb) { window.__back = cb; }, offClick() { window.__back = null; } },
+    BiometricManager: bm,
+  } };
+})();`
+}
+
+// ---------- diagnostics ----------
+const problems = []
+const httpErrors = []
+on('Runtime.exceptionThrown', p => problems.push('exception: ' + (p.exceptionDetails.exception?.description ?? p.exceptionDetails.text)))
+on('Runtime.consoleAPICalled', p => { if (p.type === 'error') problems.push('console.error: ' + p.args.map(a => a.value ?? a.description).join(' ')) })
+on('Network.responseReceived', p => { if (p.response.status >= 400) httpErrors.push(`${p.response.status} ${p.response.url.replace(url, '/')}`) })
+on('Network.loadingFailed', p => { if (!p.canceled && p.type !== 'WebSocket') problems.push(`load failed: ${p.errorText}`) })
+on('Fetch.requestPaused', async p => {
+  if (/telegram\.org/.test(p.request.url)) {
+    await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }], body: Buffer.from(stub()).toString('base64') })
+  } else {
+    problems.push('unexpected external request: ' + p.request.url)
+    await send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'BlockedByClient' })
+  }
+})
+
+await send('Page.enable')
+await send('Runtime.enable')
+await send('Network.enable')
+await send('Fetch.enable', { patterns: [{ urlPattern: 'http*://*telegram.org/*' }, { urlPattern: 'https://*' }] })
+await send('Emulation.setDeviceMetricsOverride', { width: 400, height: 860, deviceScaleFactor: 2, mobile: true })
+await send('Emulation.setTouchEmulationEnabled', { enabled: false })
+
+// ---------- helpers ----------
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+async function evaluate(expr) {
+  const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })
+  if (r.exceptionDetails) throw new Error('evaluate: ' + (r.exceptionDetails.exception?.description ?? r.exceptionDetails.text))
+  return r.result.value
+}
+async function waitFor(expr, what, timeout = 8000) {
+  const end = Date.now() + timeout
+  let last
+  while (Date.now() < end) {
+    try { last = await evaluate(expr); if (last) return last } catch (e) { last = e.message }
+    await sleep(80)
+  }
+  throw new Error(`timed out waiting for ${what}`)
+}
+const VISIBLE = `(e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !e.closest('[hidden]') })`
+const finder = (text, sel = 'button, [role=tab], label, a, .row-click') =>
+  `(() => { const els = [...document.querySelectorAll(${JSON.stringify(sel)})].filter(${VISIBLE}); const t = ${JSON.stringify(text)};
+     return els.find(e => e.textContent.trim() === t) || els.find(e => e.textContent.trim().includes(t)) || null })()`
+async function clickAt(expr, what) {
+  const r = await waitFor(`(() => { const el = ${expr}; if (!el || el.disabled) return null; el.scrollIntoView({ block: 'center', inline: 'center' }); const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 } })()`, what)
+  await sleep(60)
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await send('Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 })
+  }
+  await sleep(120)
+}
+const click = (text, sel) => clickAt(finder(text, sel), `"${text}"`)
+const clickSel = sel => clickAt(`[...document.querySelectorAll(${JSON.stringify(sel)})].filter(${VISIBLE})[0]`, sel)
+const hasText = (text, sel = 'body') => `(() => [...document.querySelectorAll(${JSON.stringify(sel)})].some(e => ${VISIBLE}(e) && e.textContent.includes(${JSON.stringify(text)})))()`
+async function typeText(text) { await send('Input.insertText', { text }) }
+async function pressEnter() {
+  for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
+}
+let shotN = 0
+async function shot(name) {
+  const r = await send('Page.captureScreenshot', { format: 'png' })
+  const f = path.join(out, `${String(++shotN).padStart(2, '0')}-${name}.png`)
+  fs.writeFileSync(f, Buffer.from(r.data, 'base64'))
+  return f
+}
+async function load() {
+  await send('Page.navigate', { url })
+  await waitFor(hasText('Asosiy', '.tabbar'), 'app shell')
+}
+async function pin(digits) {
+  for (const d of digits + '✓') await clickAt(`[...document.querySelectorAll('.pin-key')].filter(${VISIBLE}).find(e => e.textContent.trim() === ${JSON.stringify(d)})`, `pin key ${d}`)
+}
+const tab = name => click(name, '.tabbtn')
+async function openMore(page) {
+  await tab('Yana')
+  await click(page, '.row-click')
+  await waitFor(`document.querySelector('.topbar-title')?.textContent.includes(${JSON.stringify(page)})`, `page ${page}`)
+}
+async function tgCalls() { return evaluate('window.__tgCalls') }
+
+const results = []
+async function step(name, fn) {
+  const t0 = Date.now()
+  try {
+    await fn()
+    results.push({ name, ok: true, ms: Date.now() - t0 })
+    console.log(`  ✓ ${name} (${Date.now() - t0} ms)`)
+  } catch (e) {
+    const f = await shot('FAIL-' + name.replace(/\W+/g, '_')).catch(() => '')
+    results.push({ name, ok: false, error: e.message })
+    console.log(`  ✗ ${name}: ${e.message}\n    screenshot: ${f}`)
+  }
+}
+
+// ---------- the walk ----------
+console.log('Omaremote WebApp e2e')
+
+await step('loads, authenticates with signed initData, shows dashboard', async () => {
+  await load()
+  await waitFor(`document.querySelector('.hero h1')?.textContent.length > 0`, 'hostname')
+  await waitFor(hasText('CPU', '.card'), 'CPU meter')
+  await waitFor(hasText('PIN yoki Face ID', '.banner'), 'no second factor banner')
+  const calls = await tgCalls()
+  if (!calls.some(c => c[0] === 'ready')) throw new Error('Telegram.WebApp.ready() not called')
+  await shot('dashboard')
+})
+
+await step('screenshot tile shows the real screen', async () => {
+  await click('Skrinshot', '.tile')
+  await waitFor(`(() => { const i = document.querySelector('img.shot'); return i && i.complete && i.naturalWidth > 100 })()`, 'screenshot image', 15000)
+  await shot('dashboard-screenshot')
+})
+
+await step('terminal: create, run a command, see output', async () => {
+  await tab('Terminal')
+  await click('Yangi terminal')
+  await waitFor(hasText('Ulangan', '.term-state'), 'terminal connected', 10000)
+  await clickSel('.term-host')
+  await sleep(300)
+  await typeText('echo e2e-4""2 && tput cols')
+  await pressEnter()
+  await waitFor(`document.querySelector('.xterm-rows')?.textContent.includes('e2e-42')`, 'command output', 10000)
+  await shot('terminal')
+  // Special-keys bar: Ctrl then c sends ^C.
+  await click('Ctrl', '.key')
+  await waitFor(`document.querySelector('.key.on')?.textContent === 'Ctrl'`, 'Ctrl latched')
+  await typeText('c')
+  await waitFor(`!document.querySelector('.key.on')`, 'Ctrl released')
+})
+
+await step('terminal survives tab switches (stays attached)', async () => {
+  await tab('Asosiy')
+  await tab('Terminal')
+  await waitFor(`document.querySelector('.xterm-rows')?.textContent.includes('e2e-42')`, 'scrollback kept')
+  await waitFor(hasText('Ulangan', '.term-state'), 'still connected')
+})
+
+await step('files: lists home and opens a folder', async () => {
+  await tab('Fayllar')
+  await click('🏠', '.files-actions button')
+  await waitFor(`document.querySelectorAll('.file').length > 2`, 'file list', 10000)
+  const dir = await evaluate(`[...document.querySelectorAll('.file')].find(e => e.textContent.includes('📂'))?.querySelector('.file-name')?.textContent`)
+  await shot('files-home')
+  if (dir) {
+    await clickAt(`[...document.querySelectorAll('.file')].find(e => e.querySelector('.file-name')?.textContent === ${JSON.stringify(dir)})`, dir)
+    await waitFor(`document.querySelector('.crumb:last-child')?.textContent === ${JSON.stringify(dir)}`, 'breadcrumb updated')
+  }
+})
+
+await step('files: download makes a one-time link via Telegram.downloadFile', async () => {
+  fs.writeFileSync(path.join(home, 'e2e-download.txt'), 'download me')
+  await evaluate(`localStorage.setItem('omaremote.filesPath', ${JSON.stringify(home)})`)
+  await load()
+  await tab('Fayllar')
+  await waitFor(hasText('e2e-download.txt', '.file-list'), 'test file listed', 10000)
+  await click('e2e-download.txt', '.file')
+  await click('Yuklab olish', '.sheet button')
+  const calls = await waitFor(`(window.__tgCalls || []).filter(c => c[0] === 'download')`, 'downloadFile call')
+  const [, link, name] = calls[0]
+  if (name !== 'e2e-download.txt') throw new Error('file name ' + name)
+  const body = await (await fetch(link)).text()
+  if (body !== 'download me') throw new Error('downloaded ' + JSON.stringify(body))
+  if ((await fetch(link)).status !== 404) throw new Error('link was reusable')
+  await shot('files-sheet')
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+})
+
+await step('security: set a PIN with the pin pad (twice)', async () => {
+  await openMore('Xavfsizlik')
+  await click('PIN o‘rnatish')
+  await waitFor(hasText('Yangi PIN', '.sheet'), 'new PIN sheet')
+  await pin('1357')
+  await waitFor(hasText('takrorlang', '.sheet'), 'confirm sheet')
+  await pin('2468')
+  await waitFor(hasText('mos kelmadi', '.sheet'), 'mismatch error')
+  await pin('2580')
+  await pin('2580')
+  await waitFor(hasText('PIN saqlandi', '.toasts'), 'PIN saved toast', 10000)
+  await waitFor(hasText('🔓', '.topbar'), 'unlocked indicator')
+  await shot('security-pin-set')
+})
+
+await step('fresh session must unlock with PIN before files (wrong PIN rejected)', async () => {
+  await load()
+  await waitFor(hasText('🔒', '.topbar'), 'locked indicator')
+  await tab('Fayllar')
+  await waitFor(hasText('Shaxsingizni tasdiqlang', '.sheet'), 'elevation sheet')
+  await shot('elevate-sheet')
+  await pin('0000')
+  await waitFor(`document.querySelector('.pin-error')?.textContent.length > 0`, 'wrong PIN error')
+  await pin('2580')
+  await waitFor(`document.querySelectorAll('.file').length > 0`, 'files after unlock', 10000)
+  await waitFor(hasText('🔓', '.topbar'), 'unlocked')
+})
+
+await step('security: register Face ID (stubbed BiometricManager)', async () => {
+  await openMore('Xavfsizlik')
+  await click('Yoqish', '.card-actions button')
+  await waitFor(hasText('Biometrika yoqildi', '.toasts'), 'biometric saved', 10000)
+  const calls = await tgCalls()
+  if (!calls.some(c => c[0] === 'bio.update' && c[1] === 'set')) throw new Error('token not stored on device')
+  await shot('security-biometric')
+})
+
+await step('fresh session unlocks with Face ID automatically', async () => {
+  await load()
+  await tab('Fayllar')
+  await waitFor(`document.querySelectorAll('.file').length > 0`, 'files after biometric unlock', 10000)
+  const calls = await tgCalls()
+  if (!calls.some(c => c[0] === 'bio.authenticate')) throw new Error('biometric prompt not used')
+})
+
+await step('sessions list shows this panel; processes load', async () => {
+  await openMore('Xavfsizlik')
+  await waitFor(hasText('shu', '.badge'), 'current session badge')
+  await openMore('Jarayonlar')
+  await waitFor(`document.querySelectorAll('.proc:not(.head)').length > 5`, 'process rows', 10000)
+  await click('RAM', '.segmented button')
+  await waitFor(`document.querySelector('.segmented .active')?.textContent === 'RAM'`, 'sorted by RAM')
+  await shot('processes')
+})
+
+await step('quick command and macro run', async () => {
+  await openMore('Tezkor buyruq')
+  await clickSel('.field input')
+  await typeText('echo quick-$((3*3))')
+  await pressEnter()
+  await waitFor(hasText('quick-9', 'pre.output'), 'quick command output', 10000)
+  await openMore('Makroslar')
+  await waitFor(`document.querySelectorAll('.macro').length >= 1`, 'macros')
+  await clickSel('.macro-run')
+  await waitFor(`document.querySelector('pre.output')?.textContent.length > 0`, 'macro output', 20000)
+  await shot('macros')
+})
+
+await step('read-only pages render (power, media, windows, omarchy, log)', async () => {
+  await openMore('Quvvat')
+  await waitFor(hasText('O‘chirish', '.tile'), 'power tiles')
+  await shot('power')
+  await openMore('Ovoz va media')
+  await waitFor(`document.querySelector('.card') !== null`, 'media card', 10000)
+  await openMore('Oynalar')
+  await waitFor(`document.querySelector('.ws-grid, .empty') !== null`, 'windows', 10000)
+  await shot('windows')
+  await openMore('Omarchy')
+  await waitFor(`document.querySelector('.theme-grid, .empty') !== null`, 'omarchy', 10000)
+  await shot('omarchy')
+  await openMore('Faoliyat jurnali')
+  await waitFor(`document.querySelectorAll('.log-row').length > 3`, 'log rows', 10000)
+  await waitFor(hasText('elevate', '.log'), 'elevate entry logged')
+  await shot('log')
+})
+
+await step('power popup cancelled does nothing', async () => {
+  await openMore('Quvvat')
+  await evaluate("window.__popupAnswer = ''")
+  await click('Uyqu', '.tile')
+  const calls = await waitFor(`(window.__tgCalls || []).filter(c => c[0] === 'popup')`, 'confirmation popup')
+  if (!calls.length) throw new Error('no popup')
+  await sleep(400)
+  if (await evaluate(hasText('Bajarildi', '.toasts'))) throw new Error('action ran without confirmation')
+})
+
+await step('settings: switch to Russian and back', async () => {
+  await openMore('Sozlamalar')
+  await click('Русский', '.segmented button')
+  await waitFor(`document.querySelector('.save-bar.show') !== null`, 'save bar')
+  await click('Saqlash', '.save-bar button')
+  await waitFor(hasText('Главная', '.tabbar'), 'Russian UI', 10000)
+  await shot('settings-ru')
+  await click('O\'zbekcha', '.segmented button')
+  await click('Сохранить', '.save-bar button')
+  await waitFor(hasText('Asosiy', '.tabbar'), 'Uzbek UI', 10000)
+})
+
+await step('screen: live view streams frames, then stops', async () => {
+  await tab('Ekran')
+  await click('Jonli', '.btn')
+  await waitFor(`/[0-9.]+ fps/.test(document.querySelector('.live-badge')?.textContent || '')`, 'fps counter', 15000)
+  await shot('live')
+  await click('To‘xtatish', '.btn')
+  await waitFor(`!document.querySelector('.live-badge')`, 'live stopped')
+})
+
+await step('back button and bot side effects', async () => {
+  await openMore('Sozlamalar')
+  const back = await evaluate('window.Telegram.WebApp.BackButton.isVisible')
+  if (!back) throw new Error('Telegram BackButton not shown on a sub page')
+  await evaluate('window.__back && window.__back()')
+  await waitFor(`!document.querySelector('.back')`, 'back to root')
+  const calls = await (await fetch(`${tg}/_test/calls?since=0`)).json()
+  const menu = calls.find(c => c.method === 'setChatMenuButton' && JSON.stringify(c.params).includes('web_app'))
+  if (!menu) throw new Error('bot never set the WebApp menu button')
+  const alerts = calls.filter(c => c.method === 'sendMessage').map(c => String(c.params.text))
+  if (!alerts.some(t => t.includes('PIN'))) throw new Error('PIN change was not announced in the chat')
+  if (!alerts.some(t => /Face ID|biometri/i.test(t))) throw new Error('biometric registration was not announced in the chat')
+})
+
+// ---------- report ----------
+const unexpectedHttp = httpErrors.filter(e => !/^(403|401) /.test(e))
+const failed = results.filter(r => !r.ok)
+console.log(`\n${results.length - failed.length}/${results.length} steps passed`)
+if (problems.length) console.log('page problems:\n  ' + [...new Set(problems)].join('\n  '))
+if (unexpectedHttp.length) console.log('HTTP errors:\n  ' + [...new Set(unexpectedHttp)].join('\n  '))
+console.log('screenshots: ' + out)
+ws.close()
+await fetch(`http://127.0.0.1:${cdp}/json/close/${target.id}`).catch(() => {})
+process.exit(failed.length || problems.length || unexpectedHttp.length ? 1 : 0)

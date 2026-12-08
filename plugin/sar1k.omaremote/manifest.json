@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "sar1k.omaremote",
+  "name": "Omaremote",
+  "version": "0.1.0",
+  "author": "sar1k",
+  "license": "MIT",
+  "description": "Control this computer from Telegram: bot token, admin ID, on/off switch, security and live activity in the Omarchy bar.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Omaremote",
+    "description": "Telegram remote control: set up the bot, switch it on or off, and see who is connected.",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
