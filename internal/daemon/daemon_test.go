@@ -165,12 +165,102 @@ func chatID(c faketg.Call) int64 {
 	return 0
 }
 
+// lastCommands returns the command names from the latest setMyCommands.
+func lastCommands(f *faketg.Server) []string {
+	var names []string
+	for _, c := range f.Calls(0) {
+		if c.Method != "setMyCommands" {
+			continue
+		}
+		names = names[:0]
+		var cmds []map[string]any
+		switch v := c.Params["commands"].(type) {
+		case string:
+			_ = json.Unmarshal([]byte(v), &cmds)
+		case []any:
+			b, _ := json.Marshal(v)
+			_ = json.Unmarshal(b, &cmds)
+		}
+		for _, cmd := range cmds {
+			names = append(names, fmt.Sprint(cmd["command"]))
+		}
+	}
+	return names
+}
+
+func hasWebAppButton(c faketg.Call) bool {
+	b, _ := json.Marshal(c.Params["reply_markup"])
+	return bytes.Contains(b, []byte(`"web_app"`)) && bytes.Contains(b, []byte(`https://127.0.0.1:1/`))
+}
+
 func TestBotEndToEnd(t *testing.T) {
 	e := start(t)
 
-	t.Run("admin gets answers", func(t *testing.T) {
+	t.Run("chat only opens the mini app by default", func(t *testing.T) {
+		if cmds := lastCommands(e.fake); len(cmds) != 1 || cmds[0] != "start" {
+			t.Fatalf("command menu = %v, want only start", cmds)
+		}
+		mark := e.fake.LastSeq()
 		e.fake.Text(admin, "/start")
-		e.sent(admin, "Omaremote", 5*time.Second)
+		// The test tunnel needs ~20 s to be ready: the bot says so, then
+		// sends the panel button by itself once the link works.
+		e.sent(admin, "Setting up a secure link", 5*time.Second)
+		c := e.sent(admin, "remote control", 30*time.Second)
+		if !hasWebAppButton(c) {
+			t.Fatalf("panel message has no Mini App button: %v", c.Params["reply_markup"])
+		}
+		// The old persistent keyboard is removed with a message deleted at once.
+		removed := false
+		for _, c := range e.fake.Calls(mark) {
+			if c.Method == "sendMessage" && strings.Contains(fmt.Sprint(c.Params["reply_markup"]), "remove_keyboard") {
+				removed = true
+			}
+		}
+		if !removed {
+			t.Fatal("reply keyboard was not removed")
+		}
+		if _, ok := e.fake.WaitFor(mark, time.Second, func(c faketg.Call) bool { return c.Method == "deleteMessage" }); !ok {
+			t.Fatal("keyboard-removal message was not deleted")
+		}
+		// Any other message, even a chat command, just offers the panel.
+		mark = e.fake.LastSeq()
+		e.fake.Text(admin, "/status")
+		c = e.sent(admin, "remote control", 5*time.Second)
+		if !hasWebAppButton(c) {
+			t.Fatal("no Mini App button for /status")
+		}
+		for _, c := range e.fake.Calls(mark) {
+			if strings.Contains(fmt.Sprint(c.Params["text"]), "CPU") {
+				t.Fatal("chat command ran while chat controls are off")
+			}
+		}
+		// Buttons left in old messages only point to the panel.
+		mark = e.fake.LastSeq()
+		e.fake.Callback(admin, "ss:all")
+		ack, ok := e.fake.WaitFor(mark, 5*time.Second, func(c faketg.Call) bool { return c.Method == "answerCallbackQuery" })
+		if !ok || ack.Params["show_alert"] != true {
+			t.Fatalf("old button answer = %v", ack.Params)
+		}
+		time.Sleep(300 * time.Millisecond)
+		for _, c := range e.fake.Calls(mark) {
+			if c.Method == "sendPhoto" || c.Method == "sendDocument" {
+				t.Fatal("old button took a screenshot")
+			}
+		}
+	})
+
+	t.Run("chat controls can be switched back on", func(t *testing.T) {
+		mark := e.fake.LastSeq()
+		if _, err := e.app.Store().Update(func(c *config.Config) error { c.Security.ChatControls = true; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		e.app.SettingsChanged()
+		if _, ok := e.fake.WaitFor(mark, 5*time.Second, func(c faketg.Call) bool { return c.Method == "setMyCommands" }); !ok {
+			t.Fatal("command menu was not refreshed")
+		}
+		if cmds := lastCommands(e.fake); len(cmds) < 10 {
+			t.Fatalf("command menu = %v", cmds)
+		}
 		e.fake.Text(admin, "/status")
 		e.sent(admin, "CPU", 8*time.Second)
 	})
@@ -334,27 +424,42 @@ func testWeb(t *testing.T, e *env) {
 		t.Fatalf("admin auth = %d %s", code, raw)
 	}
 	tok, _ := me["token"].(string)
-	if tok == "" || me["second_factor"] != true || me["elevated"] != false {
+	if tok == "" || me["second_factor"] != true || me["elevated"] != false || me["unlocked"] != false || me["setup_required"] != false {
 		t.Fatalf("me = %v", me)
 	}
 
-	if code, _, raw := do("GET", "/api/system", tok, nil); code != 200 || !bytes.Contains(raw, []byte(`"cpu"`)) {
-		t.Fatalf("system = %d", code)
-	}
-	// Dangerous endpoints need the second factor.
-	code, m, _ := do("GET", "/api/files?path="+e.home, tok, nil)
-	if code != http.StatusForbidden || m["error"] != "elevation_required" {
-		t.Fatalf("files before elevation = %d %v", code, m)
+	// A new session is locked: nothing but unlocking works.
+	for _, path := range []string{"/api/system", "/api/status", "/api/screenshot", "/api/files?path=" + e.home, "/api/settings"} {
+		code, m, _ := do("GET", path, tok, nil)
+		if code != http.StatusForbidden || m["error"] != "locked" {
+			t.Fatalf("%s while locked = %d %v", path, code, m)
+		}
 	}
 	if code, _, _ := do("POST", "/api/exec", tok, map[string]string{"command": "id"}); code != http.StatusForbidden {
-		t.Fatalf("exec before elevation = %d", code)
+		t.Fatalf("exec while locked = %d", code)
 	}
+	if code, _, _ := do("POST", "/api/pin", tok, map[string]string{"pin": "9999"}); code != http.StatusForbidden {
+		t.Fatalf("PIN change while locked = %d", code)
+	}
+	screenWS := "ws://" + e.addr + strings.TrimPrefix(e.base, "http://"+e.addr) + "/api/ws/screen"
+	wctx, wcancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if _, _, err := websocket.Dial(wctx, screenWS, &websocket.DialOptions{Subprotocols: []string{"omaremote", tok}}); err == nil {
+		t.Fatal("live screen opened while locked")
+	}
+	wcancel()
 	if code, _, _ := do("POST", "/api/elevate", tok, map[string]string{"pin": "0000"}); code < 400 {
-		t.Fatalf("wrong PIN elevated (%d)", code)
+		t.Fatalf("wrong PIN unlocked (%d)", code)
 	}
-	code, m, raw = do("POST", "/api/elevate", tok, map[string]string{"pin": "2580"})
-	if code != 200 || m["elevated"] != true {
-		t.Fatalf("elevate = %d %s", code, raw)
+	code, m, raw := do("POST", "/api/elevate", tok, map[string]string{"pin": "2580"})
+	if code != 200 || m["elevated"] != true || m["unlocked"] != true {
+		t.Fatalf("unlock = %d %s", code, raw)
+	}
+	if code, _, raw := do("GET", "/api/system", tok, nil); code != 200 || !bytes.Contains(raw, []byte(`"cpu"`)) {
+		t.Fatalf("system after unlock = %d", code)
+	}
+	// The only lock cannot be removed from the panel.
+	if code, m, _ := do("DELETE", "/api/pin", tok, nil); code != http.StatusConflict || m["error"] != "last_factor" {
+		t.Fatalf("removing the only lock = %d %v", code, m)
 	}
 
 	if err := os.WriteFile(filepath.Join(e.home, "hello.txt"), []byte("hi"), 0o600); err != nil {
@@ -430,6 +535,29 @@ func testWeb(t *testing.T, e *env) {
 	conn.Close(websocket.StatusNormalClosure, "")
 	if code, _, _ := do("DELETE", "/api/terminals/"+id, tok, nil); code != 200 {
 		t.Fatalf("terminal delete = %d", code)
+	}
+
+	// Without any lock the panel must create a PIN before anything else.
+	if err := e.app.Store().UpdateSecrets(func(s *config.Secrets) error { s.PinHash = ""; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	code, me, _ = do("POST", "/api/auth", "", map[string]string{"init_data": initData(admin)})
+	fresh, _ := me["token"].(string)
+	if code != 200 || me["setup_required"] != true || me["unlocked"] != false {
+		t.Fatalf("me without a lock = %d %v", code, me)
+	}
+	if code, m, _ := do("GET", "/api/system", fresh, nil); code != http.StatusForbidden || m["error"] != "setup_required" {
+		t.Fatalf("system without a lock = %d %v", code, m)
+	}
+	if code, _, _ := do("POST", "/api/pin", fresh, map[string]string{"pin": "12"}); code < 400 {
+		t.Fatalf("too-short PIN accepted (%d)", code)
+	}
+	code, m, raw = do("POST", "/api/pin", fresh, map[string]string{"pin": "2580"})
+	if code != 200 || m["unlocked"] != true || m["setup_required"] != false {
+		t.Fatalf("first PIN = %d %s", code, raw)
+	}
+	if code, _, _ := do("GET", "/api/system", fresh, nil); code != 200 {
+		t.Fatalf("system after creating the PIN = %d", code)
 	}
 
 	// Revoking sessions logs the panel out.

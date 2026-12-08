@@ -24,10 +24,14 @@ var en = map[string]string{
 	"cmd.panic":    "Emergency stop",
 	"cmd.help":     "Help",
 
-	"menu.button": "Control",
-	"menu.title":  "🧰 <b>Omaremote</b> — choose an action:",
-	"menu.no_pin": "🔐 <i>Tip: set a PIN in the bar panel or the WebApp so shell, files and power actions need it.</i>",
-	"welcome":     "👋 <b>Omaremote</b> is connected to <b>%s</b>.\n\nThis bot answers only you. Use the buttons below, the commands menu, or the <b>Control</b> button for the full panel.",
+	"menu.button":     "Control",
+	"cmd.start":       "Open the control panel",
+	"panel.intro":     "🖥 <b>%s</b> — remote control\n\nScreen, terminal, files, power and everything else are in the control panel. It asks for your PIN or Face ID when it opens.",
+	"panel.preparing": "⏳ Setting up a secure link for <b>%s</b>… I will send the panel button as soon as it is ready.",
+	"panel.moved":     "Everything is in the control panel now — tap the Control button below.",
+	"menu.title":      "🧰 <b>Omaremote</b> — choose an action:",
+	"menu.no_pin":     "🔐 <i>Tip: set a PIN in the bar panel or the WebApp so shell, files and power actions need it.</i>",
+	"welcome":         "👋 <b>Omaremote</b> is connected to <b>%s</b>.\n\nThis bot answers only you. Use the buttons below, the commands menu, or the <b>Control</b> button for the full panel.",
 
 	"kb.screenshot": "📸 Screenshot",
 	"kb.status":     "📊 Status",

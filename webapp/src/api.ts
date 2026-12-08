@@ -56,9 +56,23 @@ export function setElevator(fn: Elevator | null) {
 /** Asks for Face ID / fingerprint / PIN. Resolves true when elevated. */
 export async function elevate(): Promise<boolean> {
   const me = meStore.get()
-  if (me && !me.second_factor) return true
   if (me?.elevated && me.elevated_until && new Date(me.elevated_until).getTime() > Date.now() + 5000) return true
   return elevator ? elevator() : false
+}
+
+/** Resolves once the lock screen has unlocked the session. */
+function waitUnlocked(): Promise<void> {
+  return new Promise(resolve => {
+    let off = () => {}
+    const check = () => {
+      if (meStore.get()?.unlocked) {
+        off()
+        resolve()
+      }
+    }
+    off = meStore.sub(check)
+    check()
+  })
 }
 
 interface Opts {
@@ -67,6 +81,8 @@ interface Opts {
   raw?: boolean
   signal?: AbortSignal
   retried?: boolean
+  waited?: boolean
+  confirmed?: boolean
 }
 
 export async function request<T = unknown>(method: string, path: string, opts: Opts = {}): Promise<T> {
@@ -90,10 +106,23 @@ export async function request<T = unknown>(method: string, path: string, opts: O
     await authenticate()
     return request<T>(method, path, { ...opts, retried: true })
   }
-  if (res.status === 403 && err.error === 'elevation_required' && !opts.retried) {
+  // The session is locked (a new one after a restart, or no PIN yet): the
+  // lock screen takes over, and the request carries on once unlocked.
+  if (res.status === 403 && (err.error === 'locked' || err.error === 'setup_required') && !opts.waited) {
+    const me = meStore.get()
+    if (me) {
+      meStore.set({
+        ...me, unlocked: false, elevated: false, elevated_until: undefined,
+        ...(err.error === 'setup_required' ? { setup_required: true, second_factor: false, pin_set: false, biometric_set: false } : {}),
+      })
+    }
+    await waitUnlocked()
+    return request<T>(method, path, { ...opts, waited: true })
+  }
+  if (res.status === 403 && err.error === 'elevation_required' && !opts.confirmed) {
     const me = meStore.get()
     if (me) meStore.set({ ...me, elevated: false, elevated_until: undefined })
-    if (await elevate()) return request<T>(method, path, { ...opts, retried: true })
+    if (await elevate()) return request<T>(method, path, { ...opts, confirmed: true })
     throw new ApiError(403, 'elevation_cancelled', '')
   }
   throw new ApiError(res.status, err.error || 'http', err.message || res.statusText)

@@ -160,12 +160,12 @@ export function SecurityPage() {
         <Row icon="🔢" title="PIN" hint={t('sec.pin_hint')} right={me.pin_set ? <Badge kind="ok">{t('on')}</Badge> : <Badge>{t('off')}</Badge>} />
         <div class="card-actions">
           <Button small kind={me.pin_set ? 'secondary' : 'primary'} onClick={() => { setPinError(''); setPinStep('new') }}>{me.pin_set ? t('sec.pin_change') : t('sec.pin_set')}</Button>
-          {me.pin_set && <Button small kind="danger" onClick={removePin}>{t('delete')}</Button>}
+          {me.pin_set && me.biometric_set && <Button small kind="danger" onClick={removePin}>{t('delete')}</Button>}
         </div>
         <Row icon={bioType === 'face' ? '🙂' : '👆'} title={bioName} hint={bioAvailable === false ? t('sec.bio_unavailable') : t('sec.bio_hint')} right={me.biometric_set ? <Badge kind="ok">{t('on')}</Badge> : <Badge>{t('off')}</Badge>} />
         <div class="card-actions">
           <Button small kind={me.biometric_set ? 'secondary' : 'primary'} disabled={bioAvailable === false} onClick={registerBiometric}>{me.biometric_set ? t('sec.bio_reset') : t('sec.bio_set')}</Button>
-          {me.biometric_set && <Button small kind="danger" onClick={removeBiometric}>{t('delete')}</Button>}
+          {me.biometric_set && me.pin_set && <Button small kind="danger" onClick={removeBiometric}>{t('delete')}</Button>}
         </div>
         {me.second_factor && (
           <Row icon="⏱" title={t('sec.elevation')} hint={me.elevated && me.elevated_until ? t('sec.elevated_until', dateTime(me.elevated_until)) : t('sec.not_elevated')} />

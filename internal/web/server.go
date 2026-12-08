@@ -123,16 +123,26 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST "+p+"/api/auth", s.handleAuth)
 	mux.HandleFunc("GET "+p+"/api/dl/{token}", s.handleDownloadLink)
 
-	api := func(pattern string, h http.HandlerFunc) { mux.Handle(withPrefix(pattern, p), s.authed(h, false)) }
-	elevated := func(pattern string, h http.HandlerFunc) { mux.Handle(withPrefix(pattern, p), s.authed(h, true)) }
+	// Three levels: "locked" routes work before the PIN / Face ID is given
+	// (to give it, or to create the first PIN); "api" routes need the
+	// session unlocked; "elevated" routes need a recent confirmation.
+	locked := func(pattern string, h http.HandlerFunc) {
+		mux.Handle(withPrefix(pattern, p), s.authed(h, accessLocked))
+	}
+	api := func(pattern string, h http.HandlerFunc) {
+		mux.Handle(withPrefix(pattern, p), s.authed(h, accessUnlocked))
+	}
+	elevated := func(pattern string, h http.HandlerFunc) {
+		mux.Handle(withPrefix(pattern, p), s.authed(h, accessElevated))
+	}
 
-	api("GET /api/me", s.handleMe)
-	api("POST /api/elevate", s.handleElevate)
-	api("POST /api/biometric/register", s.handleBiometricRegister)
+	locked("GET /api/me", s.handleMe)
+	locked("POST /api/elevate", s.handleElevate)
+	locked("POST /api/biometric/register", s.handleBiometricRegister)
 	elevated("DELETE /api/biometric", s.handleBiometricDelete)
-	api("POST /api/pin", s.handlePinSet)
+	locked("POST /api/pin", s.handlePinSet)
 	elevated("DELETE /api/pin", s.handlePinDelete)
-	api("POST /api/logout", s.handleLogout)
+	locked("POST /api/logout", s.handleLogout)
 
 	api("GET /api/status", s.handleStatus)
 	api("GET /api/system", s.handleSystem)
@@ -234,16 +244,26 @@ func bearer(r *http.Request) string {
 	return ""
 }
 
-// authed requires a valid session (and elevation when asked and a second
-// factor exists).
-func (s *Server) authed(h http.HandlerFunc, needElevation bool) http.Handler {
+type access int
+
+const (
+	accessLocked   access = iota // a valid session is enough
+	accessUnlocked               // PIN / Face ID given in this session
+	accessElevated               // ...and recently (risky actions)
+)
+
+// authed requires a valid session and the given level of access.
+func (s *Server) authed(h http.HandlerFunc, level access) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sess, ok := s.host.Sessions().Get(bearer(r))
 		if !ok {
 			writeErr(w, http.StatusUnauthorized, "unauthorized", "session expired")
 			return
 		}
-		if needElevation && !s.elevated(sess) {
+		if level >= accessUnlocked && !s.gate(w, sess) {
+			return
+		}
+		if level == accessElevated && !s.elevated(sess) {
 			writeErr(w, http.StatusForbidden, "elevation_required", "confirm with Face ID / fingerprint or PIN")
 			return
 		}
@@ -252,11 +272,23 @@ func (s *Server) authed(h http.HandlerFunc, needElevation bool) http.Handler {
 	})
 }
 
-func (s *Server) elevated(sess auth.Session) bool {
-	if !core.NeedsSecondFactor(s.host.Store().Secrets()) {
-		return true
+// gate lets a session through only once it is unlocked. Without any PIN or
+// Face ID the computer must not be controllable at all, so the WebApp first
+// asks to create a PIN.
+func (s *Server) gate(w http.ResponseWriter, sess auth.Session) bool {
+	switch {
+	case !core.NeedsSecondFactor(s.host.Store().Secrets()):
+		writeErr(w, http.StatusForbidden, "setup_required", "create a PIN first")
+		return false
+	case !sess.Unlocked:
+		writeErr(w, http.StatusForbidden, "locked", "unlock with Face ID / fingerprint or PIN")
+		return false
 	}
-	return sess.Elevated(time.Now())
+	return true
+}
+
+func (s *Server) elevated(sess auth.Session) bool {
+	return core.NeedsSecondFactor(s.host.Store().Secrets()) && sess.Elevated(time.Now())
 }
 
 func session(r *http.Request) auth.Session {

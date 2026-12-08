@@ -41,6 +41,10 @@ export interface Me {
   pin_set: boolean
   biometric_set: boolean
   second_factor: boolean
+  /** No PIN or Face ID yet: the panel must create a PIN first. */
+  setup_required?: boolean
+  /** The PIN / Face ID was given in this session. */
+  unlocked?: boolean
   elevated: boolean
   elevated_until?: string
   elevation_minutes: number

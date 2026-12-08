@@ -640,7 +640,7 @@ func (a *App) setOption(args setArgs) (any, error) {
 		var b bool
 		var s string
 		switch args.Key {
-		case "autostart", "notify_local_sessions", "notify_local_capture", "chat_shell", "alerts_online", "alerts_unauthorized":
+		case "autostart", "notify_local_sessions", "notify_local_capture", "chat_shell", "chat_controls", "alerts_online", "alerts_unauthorized":
 			if err := json.Unmarshal(args.Value, &b); err != nil {
 				return errors.New("expected true or false")
 			}
@@ -658,6 +658,8 @@ func (a *App) setOption(args setArgs) (any, error) {
 			c.Privacy.NotifyLocalCapture = b
 		case "chat_shell":
 			c.Security.AllowShellInChat = b
+		case "chat_controls":
+			c.Security.ChatControls = b
 		case "alerts_online":
 			c.Alerts.Online = b
 		case "alerts_unauthorized":
@@ -713,8 +715,17 @@ func (a *App) applyConfig() {
 	cfg := a.store.Get()
 	a.sessions.SetLimits(time.Duration(cfg.Security.SessionIdleMinutes)*time.Minute, time.Duration(cfg.Security.SessionMaxHours)*time.Hour)
 	a.terms.SetLimits(cfg.Shell.MaxTerminals, cfg.Shell.TerminalShell)
+	a.mu.Lock()
+	b := a.bot
+	a.mu.Unlock()
+	if b != nil {
+		b.RefreshMenu()
+	}
 	a.Changed()
 }
+
+// SettingsChanged implements core.Host.
+func (a *App) SettingsChanged() { a.applyConfig() }
 
 func (a *App) selfTest(ctx context.Context) (any, error) {
 	cfg := a.store.Get()

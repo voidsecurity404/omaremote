@@ -1,12 +1,16 @@
 # Omaremote
 
-Omarchy kompyuteringizni Telegram orqali boshqarish: chat-bot, to‘liq **WebApp boshqaruv paneli** va yuqoridagi **bar vidjeti**.
+Omarchy kompyuteringizni Telegram orqali boshqarish: botdagi **Mini App (boshqaruv paneli)** va yuqoridagi **bar vidjeti**.
+
+Hammasi Mini App ichida: chatda faqat **«Boshqaruv panelini ochish»** tugmasi (va pastdagi «Boshqaruv» menyu tugmasi) hamda ogohlantirishlar bo‘ladi. Panel har ochilganda qulflangan — PIN yoki Face ID kiritilmaguncha hech narsa ko‘rinmaydi.
 
 Bot **faqat siz kiritgan Telegram ID’ga** javob beradi. Boshqa har qanday odam javob olmaydi, uning urinishi esa sizga xabar qilinadi.
 
 ## Imkoniyatlar
 
-| | Chat-bot | WebApp panel |
+Quyidagi jadvaldagi «Chat» ustuni — zaxira rejim: Mini App havolasi ishlamay qolsa, Sozlamalar → **Chat tugmalari (zaxira)** yoki `omaremote set chat_controls true` bilan chatga eski tugmalar qaytadi (standart holatda o‘chiq).
+
+| | Chat (zaxira) | Mini App |
 |---|---|---|
 | Skrinshot (butun ekran, oyna, monitor), asl PNG | ✅ | ✅ |
 | Jonli ekran (FPS/sifat tanlash) | — | ✅ |
@@ -31,9 +35,11 @@ Bot **faqat siz kiritgan Telegram ID’ga** javob beradi. Boshqa har qanday odam
 
 - **Faqat admin:** har bir xabar `from.id == admin` va shaxsiy chat ekanligi tekshiriladi. Guruhlar va boshqa odamlar e’tiborsiz qoldiriladi.
 - **WebApp:** Telegram imzolagan `initData` serverda HMAC-SHA256 bilan tekshiriladi (bot tokeni kaliti bilan), muddati va admin ID’si ham. Panel faqat maxfiy tasodifiy yo‘l (`/<32 belgi>/`) orqali ochiladi, CSP faqat Telegram ichida ochilishga ruxsat beradi.
-- **Ikkinchi himoya:** PIN (PBKDF2-SHA256, 600 000 iteratsiya) va/yoki **Face ID / barmoq izi** (Telegram BiometricManager). PIN o‘rnatilgan bo‘lsa:
-  - chatda shell, fayllar, o‘chirish, kamera va boshqa xavfli amallar PIN so‘raydi (PIN xabari darhol o‘chiriladi);
-  - WebApp’da terminal, fayllar, buyruqlar va boshqalar biometrik yoki PIN bilan bir necha daqiqaga “ochiladi”.
+- **Qulf:** PIN (PBKDF2-SHA256, 600 000 iteratsiya) va/yoki **Face ID / barmoq izi** (Telegram BiometricManager).
+  - Mini App har ochilganda qulf ekrani chiqadi; server qulfdan chiqarilmagan seansga hech narsa bermaydi (ekran, fayllar, terminal, hatto tizim holati ham).
+  - PIN hali bo‘lmasa, panel avval PIN yaratishni so‘raydi, keyin Face ID’ni taklif qiladi.
+  - Terminal, fayllar, buyruqlar kabi xavfli amallar qulfdan chiqqandan bir necha daqiqa o‘tgach qayta tasdiq so‘raydi.
+  - Yagona himoyani (oxirgi PIN yoki Face ID’ni) paneldan o‘chirib bo‘lmaydi.
   - 5 ta xato urinish → 15 daqiqa blok va sizga ogohlantirish.
 - **Sirlar:** bot tokeni, PIN xeshi `~/.config/omaremote/secrets.json` (0600) faylida. Token hech qachon buyruq qatoriga qo‘yilmaydi (bar paneli uni stdin orqali uzatadi).
 - **Maxfiylik:** ixtiyoriy ravishda — panel ochilganda yoki skrinshot/kamera olinganda kompyuter ekranida bildirishnoma chiqadi.
@@ -52,8 +58,8 @@ Keyin:
 1. Telegram’da **@BotFather** → `/newbot` → tokenni nusxalang.
 2. **@userinfobot** sizning raqamli ID’ingizni ko‘rsatadi.
 3. Bardagi **Omaremote** ikonkasini bosing → tokenni va ID’ni kiriting → **Saqlash**.
-4. Botingizni oching va **Start** bosing. Bar panelidagi **Sinov xabarini yuborish** tugmasi bilan tekshiring.
-5. Tavsiya: panelda **PIN** o‘rnating, WebApp → Xavfsizlik bo‘limida **Face ID**’ni yoqing.
+4. Botingizni oching va **Start** bosing → **«Boshqaruv panelini ochish»**.
+5. Birinchi ochilishda panel PIN yaratishni so‘raydi, keyin Face ID / barmoq izini yoqishni taklif qiladi. Keyingi safar Face ID bilan bir zumda ochiladi.
 
 Bar ikonkasi: chap tugma — panel, **o‘ng tugma — yoqish/o‘chirish**. Ikonka o‘chiq holatda xira, kimdir ulanganda (terminal, jonli ekran) urgent rangda bo‘ladi. Panel Omarchy tilida (o‘zbek, rus yoki ingliz) ko‘rinadi; bot va WebApp tili esa alohida: `omaremote set language uz`.
 

@@ -143,8 +143,11 @@ type Session struct {
 	Created       time.Time
 	LastSeen      time.Time
 	ElevatedUntil time.Time
-	UserAgent     string
-	IP            string
+	// Unlocked: the second factor was given at least once in this session.
+	// The WebApp shows nothing else until then.
+	Unlocked  bool
+	UserAgent string
+	IP        string
 }
 
 // Elevated reports whether a second factor was given recently.
@@ -232,6 +235,7 @@ func (s *Sessions) Elevate(token string, d time.Duration) time.Time {
 	defer s.mu.Unlock()
 	if sess, ok := s.m[token]; ok {
 		sess.ElevatedUntil = s.now().Add(d)
+		sess.Unlocked = true
 		return sess.ElevatedUntil
 	}
 	return time.Time{}

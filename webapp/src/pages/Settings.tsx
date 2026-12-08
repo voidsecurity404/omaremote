@@ -65,7 +65,8 @@ export function SettingsPage() {
       </Card>
 
       <Card title={`🛡 ${t('set.security')}`} pad={false}>
-        <Toggle label={t('set.chat_shell')} hint={t('set.chat_shell_hint')} checked={s.chat_shell} onChange={v => set('chat_shell', v)} />
+        <Toggle label={t('set.chat_controls')} hint={t('set.chat_controls_hint')} checked={s.chat_controls} onChange={v => set('chat_controls', v)} />
+        {s.chat_controls && <Toggle label={t('set.chat_shell')} hint={t('set.chat_shell_hint')} checked={s.chat_shell} onChange={v => set('chat_shell', v)} />}
         <div class="row"><span class="row-main"><span class="row-title">{t('set.elevation')}</span><span class="row-hint">{t('set.minutes')}</span></span><input class="num" type="number" min={1} max={120} value={s.elevation_minutes} onChange={e => set('elevation_minutes', num((e.target as HTMLInputElement).value, 1, 120))} /></div>
         <div class="row"><span class="row-main"><span class="row-title">{t('set.timeout')}</span><span class="row-hint">{t('set.seconds')}</span></span><input class="num" type="number" min={5} max={3600} value={s.shell_timeout} onChange={e => set('shell_timeout', num((e.target as HTMLInputElement).value, 5, 3600))} /></div>
       </Card>

@@ -26,6 +26,9 @@ import (
 )
 
 func (b *Bot) commands() []tg.BotCommand {
+	if !b.chatControls() {
+		return []tg.BotCommand{{Command: "start", Description: b.t("cmd.start")}}
+	}
 	names := []string{"menu", "status", "ss", "sh", "power", "cam", "rec", "clip", "ps", "ls", "get", "windows", "media", "omarchy", "macros", "notify", "open", "app", "log", "settings", "panic", "help"}
 	out := make([]tg.BotCommand, 0, len(names))
 	for _, n := range names {
@@ -72,6 +75,11 @@ func (b *Bot) replyKeyboard() *tg.ReplyKeyboard {
 
 // onMessage routes a message from the admin.
 func (b *Bot) onMessage(ctx context.Context, m *tg.Message) {
+	if !b.chatControls() {
+		cmd, _ := cmdArgs(strings.TrimSpace(m.Text))
+		b.openPanel(ctx, cmd == "start")
+		return
+	}
 	if b.checkPIN(ctx, m) {
 		return
 	}
@@ -1300,6 +1308,11 @@ func (b *Bot) onCallback(ctx context.Context, q *tg.CallbackQuery) {
 		msgID = q.Message.MessageID
 	}
 	ack := func(text string) { _ = b.c.AnswerCallback(ctx, q.ID, text, false) }
+	if !b.chatControls() {
+		// Buttons left over in old messages: everything is in the panel now.
+		_ = b.c.AnswerCallback(ctx, q.ID, b.t("panel.moved"), true)
+		return
+	}
 	prefix, arg, _ := strings.Cut(data, ":")
 	switch prefix {
 	case "menu":

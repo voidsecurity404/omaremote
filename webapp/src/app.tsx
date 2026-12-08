@@ -2,6 +2,7 @@ import type { ComponentType } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { authenticate, errorText, type ApiError } from './api'
 import { ElevateSheet } from './components/Elevate'
+import { LockScreen, SetupScreen } from './components/Lock'
 import { Button, Card, Row, Spinner, Toasts } from './components/ui'
 import { setLang, t, useLang } from './i18n'
 import { Dashboard } from './pages/Dashboard'
@@ -71,6 +72,12 @@ export function App() {
   const [tab, setTab] = useState<Tab>(() => (sessionStorage.getItem('omaremote.tab') as Tab) || 'home')
   const [stack, setStack] = useState<SubPage[]>([])
   const [authError, setAuthError] = useState<ApiError | Error | null>(null)
+  // The panel is only built after the first unlock; a later lock (a new
+  // session after a restart) covers it so open pages keep their state.
+  const [everUnlocked, setEverUnlocked] = useState(false)
+  useEffect(() => {
+    if (me?.unlocked) setEverUnlocked(true)
+  }, [me?.unlocked])
   // Terminal and screen pages stay mounted once opened so sessions survive tab switches.
   const [mounted, setMounted] = useState<Set<Tab>>(() => new Set([tab]))
 
@@ -126,6 +133,16 @@ export function App() {
   }
   if (!me) return <div class="center-screen"><Spinner label={t('auth.connecting')} /></div>
 
+  const gate = me.setup_required ? <SetupScreen /> : !me.unlocked ? <LockScreen /> : null
+  if (gate && !everUnlocked) {
+    return (
+      <>
+        {gate}
+        <Toasts />
+      </>
+    )
+  }
+
   const top = stack[stack.length - 1]
   const Sub = top ? SUB[top].component : null
 
@@ -159,6 +176,7 @@ export function App() {
         ))}
       </nav>
       <ElevateSheet />
+      {gate && <div class="lock-overlay">{gate}</div>}
       <Toasts />
     </div>
   )

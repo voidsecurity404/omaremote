@@ -93,18 +93,23 @@ await step('admin signs in with Telegram-signed initData', async () => {
   session = r.json.token
 })
 
-await step('API works (system info)', async () => {
-  const r = await api('GET', 'system')
-  assert(r.status === 200 && 'cpu' in (r.json || {}), `status ${r.status}`)
+await step('the new session is locked: nothing works before the PIN', async () => {
+  for (const path of ['system', 'screenshot', 'files']) {
+    const r = await api('GET', path)
+    assert(r.status === 403 && r.json?.error === 'locked', `${path} gave ${r.status} ${r.json?.error}`)
+  }
 })
 
-await step('risky actions need the PIN; wrong PIN refused, right PIN unlocks', async () => {
-  const before = await api('POST', 'terminals', { cols: 80, rows: 24 })
-  assert(before.status === 403, `terminal without PIN gave ${before.status}`)
+await step('wrong PIN refused, right PIN unlocks', async () => {
   const wrong = await api('POST', 'elevate', { pin: '0000' })
   assert(wrong.status >= 400, `wrong PIN gave ${wrong.status}`)
   const right = await api('POST', 'elevate', { pin })
-  assert(right.status === 200, `right PIN gave ${right.status} ${right.text.slice(0, 120)}`)
+  assert(right.status === 200 && right.json?.unlocked, `right PIN gave ${right.status} ${right.text.slice(0, 120)}`)
+})
+
+await step('API works after unlocking (system info)', async () => {
+  const r = await api('GET', 'system')
+  assert(r.status === 200 && 'cpu' in (r.json || {}), `status ${r.status}`)
 })
 
 await step('terminal over WebSocket (wss) through the tunnel', async () => {

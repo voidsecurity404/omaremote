@@ -84,6 +84,9 @@ type Host interface {
 	LiveScreen(delta int)
 	// Changed asks for a fresh status broadcast.
 	Changed()
+	// SettingsChanged applies edited settings to running parts (limits, the
+	// bot's command menu).
+	SettingsChanged()
 	// Notifier returns the Telegram side for pushing messages to the admin,
 	// or nil while the bot is not running.
 	Notifier() Notifier

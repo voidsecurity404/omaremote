@@ -156,12 +156,20 @@ async function shot(name) {
   fs.writeFileSync(f, Buffer.from(r.data, 'base64'))
   return f
 }
+// Opens the panel afresh (a new session): it starts on the lock or
+// create-PIN screen, or goes straight to the panel once Face ID unlocks it.
 async function load() {
   await send('Page.navigate', { url })
-  await waitFor(hasText('Asosiy', '.tabbar'), 'app shell')
+  await waitFor(`!!document.querySelector('.lock-screen, .tabbar')`, 'lock screen or app shell')
 }
 async function pin(digits) {
   for (const d of digits + '✓') await clickAt(`[...document.querySelectorAll('.pin-key')].filter(${VISIBLE}).find(e => e.textContent.trim() === ${JSON.stringify(d)})`, `pin key ${d}`)
+}
+const appReady = `!!document.querySelector('.tabbar') && !document.querySelector('.lock-screen')`
+async function unlock(code = '2580') {
+  await waitFor(hasText('PIN kiriting', '.lock-screen'), 'lock screen')
+  await pin(code)
+  await waitFor(appReady, 'panel after unlock', 10000)
 }
 const tab = name => click(name, '.tabbtn')
 async function openMore(page) {
@@ -188,11 +196,22 @@ async function step(name, fn) {
 // ---------- the walk ----------
 console.log('Omaremote WebApp e2e')
 
-await step('loads, authenticates with signed initData, shows dashboard', async () => {
+await step('first open: create a PIN (mismatch rejected), Face ID offered, then dashboard', async () => {
   await load()
+  await waitFor(hasText('PIN yarating', '.lock-screen'), 'create-PIN screen')
+  if (await evaluate(`!!document.querySelector('.tabbar')`)) throw new Error('panel visible before a PIN exists')
+  await shot('setup-pin')
+  await pin('1357')
+  await waitFor(hasText('qayta kiriting', '.lock-screen'), 'repeat step')
+  await pin('2468')
+  await waitFor(hasText('mos kelmadi', '.lock-screen'), 'mismatch error')
+  await pin('2580')
+  await pin('2580')
+  await waitFor(hasText('Face ID / barmoq izini yoqasizmi', '.lock-screen'), 'Face ID offer', 10000)
+  await shot('setup-biometric-offer')
+  await click('Keyinroq')
   await waitFor(`document.querySelector('.hero h1')?.textContent.length > 0`, 'hostname')
   await waitFor(hasText('CPU', '.card'), 'CPU meter')
-  await waitFor(hasText('PIN yoki Face ID', '.banner'), 'no second factor banner')
   const calls = await tgCalls()
   if (!calls.some(c => c[0] === 'ready')) throw new Error('Telegram.WebApp.ready() not called')
   await shot('dashboard')
@@ -244,6 +263,7 @@ await step('files: download makes a one-time link via Telegram.downloadFile', as
   fs.writeFileSync(path.join(home, 'e2e-download.txt'), 'download me')
   await evaluate(`localStorage.setItem('omaremote.filesPath', ${JSON.stringify(home)})`)
   await load()
+  await unlock()
   await tab('Fayllar')
   await waitFor(hasText('e2e-download.txt', '.file-list'), 'test file listed', 10000)
   await click('e2e-download.txt', '.file')
@@ -258,9 +278,9 @@ await step('files: download makes a one-time link via Telegram.downloadFile', as
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
 })
 
-await step('security: set a PIN with the pin pad (twice)', async () => {
+await step('security: change the PIN with the pin pad (twice)', async () => {
   await openMore('Xavfsizlik')
-  await click('PIN o‘rnatish')
+  await click('PIN’ni o‘zgartirish')
   await waitFor(hasText('Yangi PIN', '.sheet'), 'new PIN sheet')
   await pin('1357')
   await waitFor(hasText('takrorlang', '.sheet'), 'confirm sheet')
@@ -273,15 +293,16 @@ await step('security: set a PIN with the pin pad (twice)', async () => {
   await shot('security-pin-set')
 })
 
-await step('fresh session must unlock with PIN before files (wrong PIN rejected)', async () => {
+await step('reopening shows the lock screen; wrong PIN rejected, right PIN opens the panel', async () => {
   await load()
-  await waitFor(hasText('🔒', '.topbar'), 'locked indicator')
-  await tab('Fayllar')
-  await waitFor(hasText('Shaxsingizni tasdiqlang', '.sheet'), 'elevation sheet')
-  await shot('elevate-sheet')
+  await waitFor(hasText('PIN kiriting', '.lock-screen'), 'lock screen')
+  if (await evaluate(`!!document.querySelector('.tabbar')`)) throw new Error('panel visible while locked')
+  await shot('lock-screen')
   await pin('0000')
-  await waitFor(`document.querySelector('.pin-error')?.textContent.length > 0`, 'wrong PIN error')
+  await waitFor(hasText('PIN noto‘g‘ri', '.pin-error'), 'wrong PIN error')
   await pin('2580')
+  await waitFor(appReady, 'panel after unlock', 10000)
+  await tab('Fayllar')
   await waitFor(`document.querySelectorAll('.file').length > 0`, 'files after unlock', 10000)
   await waitFor(hasText('🔓', '.topbar'), 'unlocked')
 })
@@ -295,8 +316,9 @@ await step('security: register Face ID (stubbed BiometricManager)', async () => 
   await shot('security-biometric')
 })
 
-await step('fresh session unlocks with Face ID automatically', async () => {
+await step('reopening unlocks with Face ID automatically', async () => {
   await load()
+  await waitFor(appReady, 'panel after Face ID', 10000)
   await tab('Fayllar')
   await waitFor(`document.querySelectorAll('.file').length > 0`, 'files after biometric unlock', 10000)
   const calls = await tgCalls()

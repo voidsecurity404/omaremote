@@ -24,10 +24,14 @@ var uz = map[string]string{
 	"cmd.panic":    "Favqulodda to‘xtatish",
 	"cmd.help":     "Yordam",
 
-	"menu.button": "Boshqaruv",
-	"menu.title":  "🧰 <b>Omaremote</b> — amalni tanlang:",
-	"menu.no_pin": "🔐 <i>Maslahat: bar panelida yoki WebApp’da PIN o‘rnating — shunda shell, fayllar va o‘chirish PIN so‘raydi.</i>",
-	"welcome":     "👋 <b>Omaremote</b> <b>%s</b> kompyuteriga ulandi.\n\nBu bot faqat sizga javob beradi. Pastdagi tugmalar, buyruqlar menyusi yoki to‘liq panel uchun <b>Boshqaruv</b> tugmasidan foydalaning.",
+	"menu.button":     "Boshqaruv",
+	"cmd.start":       "Boshqaruv panelini ochish",
+	"panel.intro":     "🖥 <b>%s</b> — masofaviy boshqaruv\n\nEkran, terminal, fayllar, o‘chirish va boshqa hammasi boshqaruv panelida. Kirishda PIN yoki Face ID so‘raladi.",
+	"panel.preparing": "⏳ <b>%s</b> uchun xavfsiz havola tayyorlanmoqda… Tayyor bo‘lishi bilan panel tugmasini yuboraman.",
+	"panel.moved":     "Endi hammasi boshqaruv panelida — pastdagi «Boshqaruv» tugmasini bosing.",
+	"menu.title":      "🧰 <b>Omaremote</b> — amalni tanlang:",
+	"menu.no_pin":     "🔐 <i>Maslahat: bar panelida yoki WebApp’da PIN o‘rnating — shunda shell, fayllar va o‘chirish PIN so‘raydi.</i>",
+	"welcome":         "👋 <b>Omaremote</b> <b>%s</b> kompyuteriga ulandi.\n\nBu bot faqat sizga javob beradi. Pastdagi tugmalar, buyruqlar menyusi yoki to‘liq panel uchun <b>Boshqaruv</b> tugmasidan foydalaning.",
 
 	"kb.screenshot": "📸 Skrinshot",
 	"kb.status":     "📊 Holat",

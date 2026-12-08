@@ -24,6 +24,8 @@ type meResponse struct {
 	PinSet        bool             `json:"pin_set"`
 	BiometricSet  bool             `json:"biometric_set"`
 	SecondFactor  bool             `json:"second_factor"`
+	SetupRequired bool             `json:"setup_required"`
+	Unlocked      bool             `json:"unlocked"`
 	Elevated      bool             `json:"elevated"`
 	ElevatedUntil *time.Time       `json:"elevated_until,omitempty"`
 	ElevationMins int              `json:"elevation_minutes"`
@@ -36,7 +38,8 @@ func (s *Server) me(sess auth.Session) meResponse {
 	r := meResponse{
 		Hostname: host, Version: version.String(), Language: cfg.Language,
 		PinSet: sec.PinHash != "", BiometricSet: sec.BiometricHash != "",
-		SecondFactor: core.NeedsSecondFactor(sec), Elevated: s.elevated(sess),
+		SecondFactor: core.NeedsSecondFactor(sec), SetupRequired: !core.NeedsSecondFactor(sec),
+		Unlocked: sess.Unlocked && core.NeedsSecondFactor(sec), Elevated: s.elevated(sess),
 		ElevationMins: cfg.Security.ElevationMinutes,
 	}
 	if sess.Elevated(time.Now()) {
@@ -185,7 +188,20 @@ func (s *Server) handleBiometricRegister(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]string{"secret": secret})
 }
 
+// lastFactor refuses to remove the only lock left: the panel would then be
+// open to whoever gets into the Telegram account.
+func (s *Server) lastFactor(w http.ResponseWriter, other string) bool {
+	if other == "" {
+		writeErr(w, http.StatusConflict, "last_factor", "this is the only lock; turn on another one first")
+		return true
+	}
+	return false
+}
+
 func (s *Server) handleBiometricDelete(w http.ResponseWriter, r *http.Request) {
+	if s.lastFactor(w, s.host.Store().Secrets().PinHash) {
+		return
+	}
 	err := s.host.Store().UpdateSecrets(func(x *config.Secrets) error { x.BiometricHash = ""; return nil })
 	s.audit("biometric.delete", "", err)
 	if err != nil {
@@ -232,6 +248,9 @@ func (s *Server) handlePinSet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePinDelete(w http.ResponseWriter, r *http.Request) {
+	if s.lastFactor(w, s.host.Store().Secrets().BiometricHash) {
+		return
+	}
 	err := s.host.Store().UpdateSecrets(func(x *config.Secrets) error { x.PinHash = ""; return nil })
 	s.audit("pin.delete", "", err)
 	if err != nil {

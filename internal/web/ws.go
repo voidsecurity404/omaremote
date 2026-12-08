@@ -32,6 +32,9 @@ func (s *Server) wsAuth(w http.ResponseWriter, r *http.Request, needElevation bo
 		writeErr(w, http.StatusUnauthorized, "unauthorized", "session expired")
 		return nil, sess, false
 	}
+	if !s.gate(w, sess) {
+		return nil, sess, false
+	}
 	if needElevation && !s.elevated(sess) {
 		writeErr(w, http.StatusForbidden, "elevation_required", "confirm first")
 		return nil, sess, false

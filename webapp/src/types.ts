@@ -69,6 +69,7 @@ export interface Settings {
   privacy: { notify_local_sessions: boolean; notify_local_capture: boolean }
   shell_timeout: number
   chat_shell: boolean
+  chat_controls: boolean
   upload_dir: string
   record_seconds: number
   show_hidden: boolean

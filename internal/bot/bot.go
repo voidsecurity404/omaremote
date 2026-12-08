@@ -40,8 +40,10 @@ type Bot struct {
 	strangers map[int64]time.Time
 	shots     map[string]shot
 	menuURL   string
-	sem       chan struct{}
-	ctx       context.Context
+	// panelWaiting: the admin asked for the panel before the link was ready.
+	panelWaiting bool
+	sem          chan struct{}
+	ctx          context.Context
 }
 
 type pendingAction struct {
@@ -220,6 +222,29 @@ func (b *Bot) UpdateMenuButton(url string) {
 	if err := b.c.SetMenuButton(ctx, b.admin, b.t("menu.button"), url); err != nil {
 		b.log.Warn("setChatMenuButton failed", "err", err)
 	}
+	if url == "" {
+		return
+	}
+	b.mu.Lock()
+	waiting := b.panelWaiting
+	b.panelWaiting = false
+	b.mu.Unlock()
+	if waiting {
+		b.panelMessage(ctx, url)
+	}
+}
+
+// RefreshMenu re-applies the command list and menu button after a settings
+// change (chat controls, language).
+func (b *Bot) RefreshMenu() {
+	b.mu.Lock()
+	b.menuURL = ""
+	b.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(b.bg(), 30*time.Second)
+		defer cancel()
+		b.setupMenu(ctx)
+	}()
 }
 
 func (b *Bot) authorized(from *tg.User, chat tg.Chat) bool {

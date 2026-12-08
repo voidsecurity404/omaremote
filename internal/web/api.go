@@ -542,6 +542,7 @@ type settingsDTO struct {
 	Privacy    config.PrivacyConfig `json:"privacy"`
 	Timeout    int                  `json:"shell_timeout"`
 	ChatShell  bool                 `json:"chat_shell"`
+	ChatCtl    bool                 `json:"chat_controls"`
 	UploadDir  string               `json:"upload_dir"`
 	RecordSec  int                  `json:"record_seconds"`
 	ShowHidden bool                 `json:"show_hidden"`
@@ -552,7 +553,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	c := s.host.Config()
 	writeJSON(w, http.StatusOK, settingsDTO{
 		Language: c.Language, Alerts: c.Alerts, Privacy: c.Privacy, Timeout: c.Shell.TimeoutSeconds,
-		ChatShell: c.Security.AllowShellInChat, UploadDir: c.Files.UploadDir, RecordSec: c.Files.RecordSeconds,
+		ChatShell: c.Security.AllowShellInChat, ChatCtl: c.Security.ChatControls, UploadDir: c.Files.UploadDir, RecordSec: c.Files.RecordSeconds,
 		ShowHidden: c.Files.ShowHidden, Elevation: c.Security.ElevationMinutes,
 	})
 }
@@ -576,6 +577,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		c.Privacy = d.Privacy
 		c.Shell.TimeoutSeconds = d.Timeout
 		c.Security.AllowShellInChat = d.ChatShell
+		c.Security.ChatControls = d.ChatCtl
 		c.Files.UploadDir = d.UploadDir
 		c.Files.RecordSeconds = d.RecordSec
 		c.Files.ShowHidden = d.ShowHidden
@@ -587,7 +589,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	s.host.Changed()
+	s.host.SettingsChanged()
 	s.handleSettings(w, r)
 }
 

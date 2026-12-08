@@ -323,6 +323,11 @@ type ReplyKeyboard struct {
 	InputFieldPlaceholder string             `json:"input_field_placeholder,omitempty"`
 }
 
+// ReplyKeyboardRemove hides a persistent reply keyboard.
+type ReplyKeyboardRemove struct {
+	RemoveKeyboard bool `json:"remove_keyboard"`
+}
+
 // BotCommand is a /command shown in the menu.
 type BotCommand struct {
 	Command     string `json:"command"`

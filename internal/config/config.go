@@ -59,6 +59,10 @@ type SecurityConfig struct {
 	SessionMaxHours       int  `json:"session_max_hours"`
 	InitDataMaxAgeMinutes int  `json:"init_data_max_age_minutes"`
 	AllowShellInChat      bool `json:"allow_shell_in_chat"`
+	// ChatControls brings back the chat buttons and commands as a fallback.
+	// Off by default: the chat only opens the Mini App, where everything
+	// sits behind the PIN / Face ID.
+	ChatControls bool `json:"chat_controls"`
 }
 
 // AlertsConfig selects which events are pushed to Telegram.
