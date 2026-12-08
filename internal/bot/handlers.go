@@ -76,8 +76,9 @@ func (b *Bot) replyKeyboard() *tg.ReplyKeyboard {
 // onMessage routes a message from the admin.
 func (b *Bot) onMessage(ctx context.Context, m *tg.Message) {
 	if !b.chatControls() {
-		cmd, _ := cmdArgs(strings.TrimSpace(m.Text))
-		b.openPanel(ctx, cmd == "start")
+		text := strings.TrimSpace(m.Text)
+		cmd, _ := cmdArgs(text)
+		b.openPanel(ctx, cmd == "start" || fromOldKeyboard(text))
 		return
 	}
 	if b.checkPIN(ctx, m) {

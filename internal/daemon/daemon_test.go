@@ -23,6 +23,7 @@ import (
 	"omaremote/internal/config"
 	"omaremote/internal/control"
 	"omaremote/internal/faketg"
+	"omaremote/internal/i18n"
 	"omaremote/internal/paths"
 )
 
@@ -233,6 +234,15 @@ func TestBotEndToEnd(t *testing.T) {
 			if strings.Contains(fmt.Sprint(c.Params["text"]), "CPU") {
 				t.Fatal("chat command ran while chat controls are off")
 			}
+		}
+		// A press on a leftover reply-keyboard button also removes it.
+		mark = e.fake.LastSeq()
+		e.fake.Text(admin, i18n.T("uz", "kb.screenshot"))
+		e.sent(admin, "remote control", 5*time.Second)
+		if _, ok := e.fake.WaitFor(mark, 2*time.Second, func(c faketg.Call) bool {
+			return c.Method == "sendMessage" && strings.Contains(fmt.Sprint(c.Params["reply_markup"]), "remove_keyboard")
+		}); !ok {
+			t.Fatal("old keyboard button did not remove the keyboard")
 		}
 		// Buttons left in old messages only point to the panel.
 		mark = e.fake.LastSeq()

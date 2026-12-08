@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 
+	"omaremote/internal/i18n"
 	"omaremote/internal/tg"
 )
 
@@ -21,10 +22,28 @@ func (b *Bot) deviceName() string {
 	return h
 }
 
+// oldKeyboardKeys are the buttons of the reply keyboard older versions (and
+// the chat fallback) keep under the message field.
+var oldKeyboardKeys = []string{"kb.screenshot", "kb.status", "kb.power", "kb.menu"}
+
+// fromOldKeyboard reports whether text is one of those buttons, in any
+// language (the language may have changed since the keyboard was sent).
+func fromOldKeyboard(text string) bool {
+	for _, lang := range []string{"uz", "ru", "en"} {
+		for _, k := range oldKeyboardKeys {
+			if text == i18n.T(lang, k) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // openPanel answers any message with the button that opens the Mini App.
-// /start also clears the reply keyboard older versions left behind.
-func (b *Bot) openPanel(ctx context.Context, start bool) {
-	if start {
+// /start, or a press on a leftover reply-keyboard button, also removes that
+// keyboard.
+func (b *Bot) openPanel(ctx context.Context, dropKeyboard bool) {
+	if dropKeyboard {
 		b.dropReplyKeyboard(ctx)
 	}
 	if u := b.host.WebAppURL(); u != "" {
