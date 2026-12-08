@@ -62,7 +62,7 @@ Bar ikonkasi: chap tugma — panel, **o‘ng tugma — yoqish/o‘chirish**. Iko
 - **Disk shifrlangan (LUKS):** masofadan qayta yoqilsa, kompyuter disk parolini kutadi va kimdir kiritmaguncha oflayn bo‘ladi. Bot bu haqda ogohlantiradi.
 - **Masofaviy klik** uchun `ydotool` kerak: `sudo pacman -S ydotool && systemctl --user enable --now ydotool`. Klaviatura (`wtype`) va sichqonchani siljitish usiz ham ishlaydi.
 - **Ekranni yozish** — `gpu-screen-recorder`, **kamera** — `ffmpeg` (Omarchy’da odatda bor).
-- Cloudflare quick tunnel har qayta ishga tushganda yangi havola beradi; bot menyu tugmasini avtomatik yangilaydi.
+- Cloudflare quick tunnel har qayta ishga tushganda yangi havola beradi; bot menyu tugmasini avtomatik yangilaydi. Havola Cloudflare DNS’ida e’lon qilingandan keyingina botga beriladi (odatda 15–25 soniya), shunda telefon uni darhol ocha oladi.
 
 ## CLI
 
@@ -89,6 +89,7 @@ Sozlamalar: `~/.config/omaremote/config.json`, jurnal: `~/.local/state/omaremote
 make test     # go vet, go test -race (unit + soxta Telegram bilan integratsiya), plagin testlari
 make e2e      # bosib chiqish testlari: WebApp — headless Chromium’da (soxta Telegram, internet kerak emas),
               # bar vidjeti — haqiqiy Quickshell’da alohida daemon bilan (sizning sozlamalaringizga tegmaydi)
+make tunnel   # haqiqiy cloudflared tunnel orqali WebApp’ni internetdan tekshirish (soxta Telegram bilan)
 make build    # WebApp (Vite + Preact + xterm.js) va binar
 ```
 

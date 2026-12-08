@@ -251,9 +251,21 @@ func (m *Manager) runOnce(ctx context.Context, bin, localAddr, healthPath string
 	case <-ctx.Done():
 		return nil
 	}
-	// Give DNS a moment so the resolver does not cache a negative answer.
-	if !sleepCtx(ctx, 3*time.Second) {
-		return nil
+	// Do not let anything look the new name up before Cloudflare publishes
+	// it (see dns.go).
+	if err := waitPublished(ctx, strings.TrimPrefix(base, "https://"), 60*time.Second); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if errors.Is(err, errNotPublished) {
+			m.log.Warn("tunnel name still not in DNS after 60 s", "url", base)
+		} else {
+			// Port 53 blocked here: wait about as long as publishing takes.
+			m.log.Info("cannot ask Cloudflare DNS directly; waiting instead", "err", err)
+			if !sleepCtx(ctx, 20*time.Second) {
+				return nil
+			}
+		}
 	}
 	if err := waitHealthy(ctx, base+healthPath, 60*time.Second); err != nil {
 		if ctx.Err() != nil {
@@ -309,6 +321,7 @@ var probeClient = &http.Client{
 	Transport: &http.Transport{
 		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
 		DisableKeepAlives: true,
+		DialContext:       dialQuick,
 	},
 }
 
