@@ -303,7 +303,14 @@ func printStatus(st core.Status) {
 		bot += " — " + st.BotError
 	}
 	fmt.Printf("  bot:        %s\n", bot)
-	fmt.Printf("  admin:      %d   token: %s\n", st.AdminID, st.TokenMasked)
+	admin, token := "not set", "not set"
+	if st.AdminID != 0 {
+		admin = strconv.FormatInt(st.AdminID, 10)
+	}
+	if st.TokenMasked != "" {
+		token = st.TokenMasked
+	}
+	fmt.Printf("  admin:      %s   token: %s\n", admin, token)
 	tun := st.TunnelState + " (" + st.TunnelProv + ")"
 	if st.TunnelError != "" {
 		tun += " — " + st.TunnelError

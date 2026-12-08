@@ -81,7 +81,8 @@ function validToken(s) {
 }
 
 function validAdmin(s) {
-  return /^[1-9][0-9]{4,15}$/.test(String(s || "").trim())
+  // Same rule as the daemon: any positive number (old accounts have short IDs).
+  return /^[1-9][0-9]{0,15}$/.test(String(s || "").trim())
 }
 
 function validPin(s) {

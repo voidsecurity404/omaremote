@@ -55,7 +55,7 @@ Keyin:
 4. Botingizni oching va **Start** bosing. Bar panelidagi **Sinov xabarini yuborish** tugmasi bilan tekshiring.
 5. Tavsiya: panelda **PIN** o‘rnating, WebApp → Xavfsizlik bo‘limida **Face ID**’ni yoqing.
 
-Bar ikonkasi: chap tugma — panel, **o‘ng tugma — yoqish/o‘chirish**. Ikonka o‘chiq holatda xira, kimdir ulanganda (terminal, jonli ekran) urgent rangda bo‘ladi.
+Bar ikonkasi: chap tugma — panel, **o‘ng tugma — yoqish/o‘chirish**. Ikonka o‘chiq holatda xira, kimdir ulanganda (terminal, jonli ekran) urgent rangda bo‘ladi. Panel Omarchy tilida (o‘zbek, rus yoki ingliz) ko‘rinadi; bot va WebApp tili esa alohida: `omaremote set language uz`.
 
 ### Eslatmalar
 
@@ -87,7 +87,8 @@ Sozlamalar: `~/.config/omaremote/config.json`, jurnal: `~/.local/state/omaremote
 
 ```bash
 make test     # go vet, go test -race (unit + soxta Telegram bilan integratsiya), plagin testlari
-make e2e      # headless Chromium’da WebApp’ni bosib chiqish testi (soxta Telegram, internet kerak emas)
+make e2e      # bosib chiqish testlari: WebApp — headless Chromium’da (soxta Telegram, internet kerak emas),
+              # bar vidjeti — haqiqiy Quickshell’da alohida daemon bilan (sizning sozlamalaringizga tegmaydi)
 make build    # WebApp (Vite + Preact + xterm.js) va binar
 ```
 

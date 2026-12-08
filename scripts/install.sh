@@ -37,15 +37,33 @@ systemctl --user enable omaremote.service >/dev/null
 systemctl --user restart omaremote.service
 
 say "Installing the bar widget"
-rm -rf "$PLUGIN_DIR.new"
-mkdir -p "$PLUGIN_DIR.new"
-cp -r "$ROOT/plugin/sar1k.omaremote/." "$PLUGIN_DIR.new/"
-rm -rf "$PLUGIN_DIR.new/tests"
+# Stage outside the plugins folder: the shell scans every folder in it, and
+# would register a temporary copy under its own path.
+mkdir -p "$(dirname "$PLUGIN_DIR")"
+stage=$(mktemp -d "$(dirname "$(dirname "$PLUGIN_DIR")")/.omaremote-plugin.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+cp -r "$ROOT/plugin/sar1k.omaremote/." "$stage/"
+rm -rf "$stage/tests"
+chmod 755 "$stage"
+updating=0
+[[ -d "$PLUGIN_DIR" ]] && updating=1
 rm -rf "$PLUGIN_DIR"
-mv "$PLUGIN_DIR.new" "$PLUGIN_DIR"
+mv "$stage" "$PLUGIN_DIR"
 if command -v omarchy >/dev/null; then
   omarchy plugin validate "$PLUGIN_DIR" >/dev/null || warn "plugin validation reported a problem"
-  omarchy bar put sar1k.omaremote --section right >/dev/null 2>&1 || warn "could not add the widget to the bar; run: omarchy bar put sar1k.omaremote"
+  # The shell needs a moment to discover a newly copied plugin.
+  placed=0
+  for _ in $(seq 1 20); do
+    if omarchy bar put sar1k.omaremote --section right >/dev/null 2>&1; then placed=1; break; fi
+    sleep 0.5
+  done
+  ((placed)) || warn "could not add the widget to the bar; run: omarchy bar put sar1k.omaremote"
+  # A running widget keeps its compiled QML across a plugin reload, so new
+  # code only shows after the shell restarts.
+  if ((updating)); then
+    say "Restarting the Omarchy shell to load the new widget"
+    omarchy restart shell >/dev/null 2>&1 || warn "restart the shell to see the new widget: omarchy restart shell"
+  fi
 fi
 
 if ! command -v cloudflared >/dev/null; then

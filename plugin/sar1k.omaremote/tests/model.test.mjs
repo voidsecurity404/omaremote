@@ -66,7 +66,7 @@ test('validators', () => {
   assert.ok(M.validToken('  123456789:AAH-abcdefghijklmnopqrstuvwxyz0123456 \n'))
   assert.ok(!M.validToken('123456789:short'))
   assert.ok(!M.validToken('12345678 9:AAH-abcdefghijklmnopqrstuvwxyz0123456'))
-  assert.ok(M.validAdmin('123456789') && !M.validAdmin('0123') && !M.validAdmin('12') && !M.validAdmin('-5') && !M.validAdmin('12a45'))
+  assert.ok(M.validAdmin('123456789') && M.validAdmin('777') && !M.validAdmin('0123') && !M.validAdmin('0') && !M.validAdmin('-5') && !M.validAdmin('12a45') && !M.validAdmin('12345678901234567'))
   assert.ok(M.validPin('2580') && M.validPin('123456789012') && !M.validPin('123') && !M.validPin('1234567890123') && !M.validPin('12 4'))
 })
 

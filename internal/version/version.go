@@ -9,7 +9,7 @@ var (
 
 // String returns a human readable version.
 func String() string {
-	if Commit == "unknown" || Commit == "" {
+	if Commit == "unknown" || Commit == "" || Commit == Version {
 		return Version
 	}
 	return Version + " (" + Commit + ")"

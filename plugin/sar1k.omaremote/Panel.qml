@@ -26,7 +26,12 @@ Panel {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   // `make install` puts the CLI in ~/.local/bin, the Arch package in /usr/bin.
-  readonly property var cliCandidates: [Quickshell.env("HOME") + "/.local/bin/omaremote", "/usr/bin/omaremote"]
+  // OMAREMOTE_CLI (an absolute path) is for development and tests.
+  readonly property var cliCandidates: {
+    var list = [Quickshell.env("HOME") + "/.local/bin/omaremote", "/usr/bin/omaremote"]
+    var dev = String(Quickshell.env("OMAREMOTE_CLI") || "")
+    return dev.charAt(0) === "/" ? [dev] : list
+  }
   property int cliIndex: 0
   property int startFailures: 0
   readonly property string cli: cliCandidates[cliIndex]
@@ -293,7 +298,8 @@ Panel {
     open: root.opened
     focusTarget: panel.loadedContent
     contentWidth: panel.fittedContentWidth(Style.space(400))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(640))
+    // Grows with its content up to the screen height; beyond that it scrolls.
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
 
     content: PanelKeyCatcher {
       id: keyCatcher
@@ -530,6 +536,7 @@ Panel {
             }
 
             RowLayout {
+              visible: root.configured
               width: parent.width
               spacing: Style.space(8)
               Button {
@@ -663,6 +670,8 @@ Panel {
             }
 
             RowLayout {
+              // Only worth a line when something is open to sign out.
+              visible: !!(root.remote && (root.remote.sessions > 0 || root.remote.terminals > 0))
               width: parent.width
               spacing: Style.space(8)
               PlainLabel {
@@ -670,7 +679,6 @@ Panel {
                 text: root.remote ? strings.tn("security.sessions", root.remote.sessions || 0).arg(Commons.I18n.formatNumber(root.remote.sessions || 0)) : ""
               }
               Button {
-                visible: !!(root.remote && (root.remote.sessions > 0 || root.remote.terminals > 0))
                 text: strings.t("security.revoke")
                 enabled: root.busyAction === ""
                 foreground: root.foreground

@@ -2,11 +2,11 @@
 #
 #   make            build the WebApp and the binary into ./bin
 #   make test       Go unit + integration tests and plugin model tests
-#   make e2e        headless-browser click-through test of the WebApp
+#   make e2e        click-through tests: WebApp in headless Chromium, bar widget in Quickshell
 #   make install    install for the current user and start the service
 #   make uninstall  stop and remove it (keeps your settings)
 
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.1.0)
+VERSION ?= $(shell git describe --tags --dirty 2>/dev/null || echo 0.1.0)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X omaremote/internal/version.Version=$(VERSION) -X omaremote/internal/version.Commit=$(COMMIT)
 
@@ -29,6 +29,7 @@ test:
 
 e2e:
 	test/e2e/run.sh
+	test/plugin/run.sh
 
 install: binary
 	scripts/install.sh bin/omaremote
