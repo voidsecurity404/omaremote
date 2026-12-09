@@ -50,7 +50,14 @@ That removes only the widget. To remove the service as well, run `scripts/uninst
 
 ## What it runs
 
-The widget runs nothing but the `omaremote` command (`~/.local/bin/omaremote` or `/usr/bin/omaremote`): `omaremote watch` for the live status, and the subcommands for the buttons you press. It reaches no network itself; "Open the installation guide" opens this project's GitHub page in your browser. The bot token is passed to `omaremote set-token` on stdin, never on a command line. "Start the service" runs `systemctl --user enable --now omaremote.service`.
+In the background the widget runs only the `omaremote` command (`~/.local/bin/omaremote` or `/usr/bin/omaremote`): `omaremote watch` for the live status. Each button runs an `omaremote` subcommand, except these, which run only when you press them:
+
+- **Start the service** (shown while the service is stopped): `systemctl --user enable --now omaremote.service`.
+- **Install cloudflared** (shown while it is missing): opens a terminal running `sudo pacman -S --needed cloudflared`, where you type your password yourself, then `omaremote restart-tunnel`.
+- **Copy** the Mini App link: `wl-copy`.
+- **Open the installation guide** (shown while the service is missing): opens this project's GitHub page in your browser.
+
+The widget makes no network requests itself. The bot token reaches `omaremote set-token` on stdin, never on a command line.
 
 ## License
 
