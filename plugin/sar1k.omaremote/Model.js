@@ -7,6 +7,28 @@ var GLYPH_ON = "\u{F0454}"   // md-remote
 var GLYPH_OFF = "\u{F0EC4}"  // md-remote_off
 var GLYPH_ACTIVE = "\u{F1483}" // md-monitor_share
 
+// The service release install-service.sh installs (pinned there with its
+// SHA-256 sums; `make release` updates both).
+var SERVICE_VERSION = "0.1.2"
+
+// The x.y.z of a version string such as "v0.1.2 (fecfa76)", or null.
+function versionParts(v) {
+  var m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(v || ""))
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+}
+
+// Whether the running service is older than the one install-service.sh
+// installs. Unknown or development versions are never called outdated.
+function serviceOutdated(running) {
+  var have = versionParts(running)
+  var want = versionParts(SERVICE_VERSION)
+  if (!have || !want) return false
+  for (var i = 0; i < 3; i++) {
+    if (have[i] !== want[i]) return have[i] < want[i]
+  }
+  return false
+}
+
 // Daemon output is untrusted text: strip control characters and cap length.
 function clean(value, max) {
   var s = String(value === undefined || value === null ? "" : value)

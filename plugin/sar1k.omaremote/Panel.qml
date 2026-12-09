@@ -42,6 +42,10 @@ Panel {
   property bool cliMissing: false
   // Where to get the Omaremote service when it is not installed.
   readonly property string installGuideUrl: "https://github.com/voidsecurity404/omaremote#install"
+  // The script beside this file that installs or updates the service (see
+  // its header for every step it takes).
+  readonly property string installerPath: decodeURIComponent(String(Qt.resolvedUrl("install-service.sh")).replace(/^file:\/\//, ""))
+  readonly property bool serviceOutdated: !!(remote && Model.serviceOutdated(remote.version))
   property bool gotLine: false
 
   // Result of the last action, shown under the hero.
@@ -259,7 +263,14 @@ Panel {
 
   function installCloudflared() {
     Util.execArgv(["omarchy-launch-floating-terminal-with-presentation",
-                   "sudo pacman -S --needed cloudflared && " + Util.shellQuote(root.cli) + " restart-tunnel"])
+                   "omarchy pkg add cloudflared && " + Util.shellQuote(root.cli) + " restart-tunnel"])
+  }
+
+  // Runs install-service.sh in a visible terminal: it downloads the pinned
+  // release, checks its SHA-256 sum and installs or updates the service.
+  function installService() {
+    Util.execArgv(["omarchy-launch-floating-terminal-with-presentation",
+                   "bash " + Util.shellQuote(root.installerPath)])
   }
 
   function startDaemon() {
@@ -414,10 +425,36 @@ Panel {
             }
             Button {
               visible: root.phase === "missing"
+              text: strings.t("down.install")
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: root.installService()
+            }
+            Button {
+              visible: root.phase === "missing"
               text: strings.t("down.guide")
               foreground: root.foreground
               fontFamily: root.fontFamily
               onClicked: Qt.openUrlExternally(root.installGuideUrl)
+            }
+          }
+
+          // ---- the service is older than the one this widget installs ----
+          Column {
+            visible: root.daemonUp && root.serviceOutdated
+            width: parent.width
+            spacing: Style.space(6)
+
+            PlainLabel {
+              width: parent.width
+              text: strings.t("update.available").arg(Model.SERVICE_VERSION).arg(root.remote ? Model.clean(root.remote.version, 40) : "")
+              font.pixelSize: Style.font.bodySmall
+            }
+            Button {
+              text: strings.t("update.install")
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: root.installService()
             }
           }
 

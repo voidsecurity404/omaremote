@@ -22,6 +22,10 @@ ShellRoot {
   readonly property var steps: [
     { name: "widget shows the setup state", act: function() {},
       until: function() { return w.phase === "setup" && w.warningList.indexOf("not_configured") !== -1 && w.warningList.indexOf("no_second_factor") !== -1 } },
+    { name: "installer script sits beside the widget; no update offered for this service", act: function() {},
+      until: function() { return /^\/.*\/install-service\.sh$/.test(w.installerPath) && w.serviceOutdated === false } },
+    { name: "Install Omaremote opens a terminal (stubbed by run.sh)", act: function() { w.installService() },
+      until: function() { return true } },
     { name: "set admin ID", act: function() { w.run("set-admin", ["set-admin", "4242"]) },
       until: function() { return st().admin_id === 4242 && w.busyAction === "" && !w.noticeError && w.notice !== "" } },
     { name: "set PIN over stdin clears the no-PIN warning", act: function() { w.run("pin-set", ["pin", "set"], "258013") },

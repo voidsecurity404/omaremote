@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const src = fs.readFileSync(path.join(dir, 'Model.js'), 'utf8').replace(/^\.pragma library\s*$/m, '')
 const names = [...src.matchAll(/^function (\w+)/gm)].map(m => m[1])
-const M = new Function(`${src}\nreturn { ${names.join(', ')}, GLYPH_ON, GLYPH_OFF, GLYPH_ACTIVE }`)()
+const M = new Function(`${src}\nreturn { ${names.join(', ')}, GLYPH_ON, GLYPH_OFF, GLYPH_ACTIVE, SERVICE_VERSION }`)()
 const qml = fs.readFileSync(path.join(dir, 'Panel.qml'), 'utf8')
 const catalogs = Object.fromEntries(['en', 'ru'].map(l => [l, JSON.parse(fs.readFileSync(path.join(dir, 'i18n', `${l}.json`), 'utf8'))]))
 
@@ -151,4 +151,25 @@ test('every key used in Panel.qml exists', () => {
   for (const m of qml.matchAll(/root\.run\("([a-z\-]+)"/g)) if (m[1] !== 'test') used.add('notice.' + m[1])
   const missing = [...used].filter(k => !(k in catalogs.en) && !k.endsWith('.'))
   assert.deepEqual(missing, [])
+})
+
+test('the widget offers the service version its installer pins', () => {
+  const sh = fs.readFileSync(path.join(dir, 'install-service.sh'), 'utf8')
+  const pinned = /^version=v(\d+\.\d+\.\d+)$/m.exec(sh)
+  assert.ok(pinned, 'install-service.sh pins a version')
+  assert.equal(M.SERVICE_VERSION, pinned[1])
+  for (const arch of ['x86_64', 'aarch64']) {
+    assert.match(sh, new RegExp(`^sha256_${arch}=[0-9a-f]{64}$`, 'm'), `pinned sum for ${arch}`)
+  }
+})
+
+test('serviceOutdated compares x.y.z and ignores unknown versions', () => {
+  const [a, b, c] = M.SERVICE_VERSION.split('.').map(Number)
+  assert.equal(M.serviceOutdated(`v${a}.${b}.${c} (abc1234)`), false)
+  assert.equal(M.serviceOutdated(`v${a}.${b}.${c + 1}`), false)
+  assert.equal(M.serviceOutdated(`v${a + 1}.0.0-dev`), false)
+  assert.equal(M.serviceOutdated(c > 0 ? `v${a}.${b}.${c - 1} (abc1234)` : `v${a}.${b - 1}.9`), true)
+  assert.equal(M.serviceOutdated('dev'), false)
+  assert.equal(M.serviceOutdated(''), false)
+  assert.equal(M.serviceOutdated(undefined), false)
 })

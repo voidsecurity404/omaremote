@@ -18,12 +18,10 @@ The icon is dimmed while remote control is off, and turns the urgent color while
 
 ## Requirements
 
-The widget only controls the **Omaremote service** (`omaremote`, a Go program running as a systemd user service). The service does the actual work and must be installed as well; without it the panel says so and links to the guide.
-
-- Omarchy (Hyprland, omarchy-shell)
-- the Omaremote service: [installation](https://github.com/voidsecurity404/omaremote#install)
-- `cloudflared` for the Mini App's public HTTPS link: `sudo pacman -S cloudflared`
+- Omarchy (Hyprland, omarchy-shell), x86_64 or aarch64
 - a Telegram bot from @BotFather
+
+The widget controls the **Omaremote service** (`omaremote`, a Go program running as a systemd user service), which does the actual work. The widget installs it for you (step 2 below).
 
 ## Install
 
@@ -33,10 +31,12 @@ The widget only controls the **Omaremote service** (`omaremote`, a Go program ru
    omarchy plugin add https://github.com/voidsecurity404/omaremote-omarchy-plugin --enable
    ```
 
-2. Install the service from a [release](https://github.com/voidsecurity404/omaremote/releases), following [the guide](https://github.com/voidsecurity404/omaremote#from-a-release-recommended). Its `install.sh` sees the widget you added and leaves it alone.
-3. Click the Omaremote icon, enter the bot token and your Telegram ID (ask @userinfobot), pick the language and press **Save**. Then open your bot in Telegram and press **Start**. The control panel asks you to create a PIN first (you can also set it here, in the bar panel); until a PIN exists, nothing on the computer can be controlled.
+2. Click the Omaremote icon in the bar and press **Install Omaremote**. A terminal opens and runs [`install-service.sh`](install-service.sh) from this repository, showing each step (see [What it runs](#what-it-runs)). When it says the service is installed, close it.
+3. Click the icon again, enter the bot token and your Telegram ID (ask @userinfobot), pick the language and press **Save**. Then open your bot in Telegram and press **Start**. The control panel asks you to create a PIN first (you can also set it here, in the bar panel); until a PIN exists, nothing on the computer can be controlled.
 
-Update the widget with `omarchy plugin update sar1k.omaremote`.
+Update the widget with `omarchy plugin update sar1k.omaremote`. When the update pins a newer service release, the panel shows **Update the service**, which runs the same script.
+
+You can also install the service yourself, from a [release](https://github.com/voidsecurity404/omaremote#from-a-release-recommended) or with `bash ~/.config/omarchy/plugins/sar1k.omaremote/install-service.sh`; either way the widget you added is left alone.
 
 If the service was installed first, its own copy of the widget is already in place and `omarchy plugin add` refuses the same ID. That copy works the same and is updated with the service; to switch to this repository, run `omarchy plugin remove sar1k.omaremote` first.
 
@@ -52,12 +52,16 @@ That removes only the widget. To remove the service as well, run `~/.local/share
 
 In the background the widget runs only the `omaremote` command (`~/.local/bin/omaremote` or `/usr/bin/omaremote`): `omaremote watch` for the live status. Each button runs an `omaremote` subcommand, except these, which run only when you press them:
 
-- **Start the service** (shown while the service is stopped): `systemctl --user enable --now omaremote.service`.
-- **Install cloudflared** (shown while it is missing): opens a terminal running `sudo pacman -S --needed cloudflared`, where you type your password yourself, then `omaremote restart-tunnel`.
+- **Install Omaremote** (shown while the service is missing) and **Update the service** (shown while the running service is older than the release pinned here): open a terminal running [`install-service.sh`](install-service.sh), which stops at the first failure and:
+  1. downloads `omaremote-<version>-linux-<arch>.tar.gz` of the release pinned at its top from `github.com/voidsecurity404/omaremote/releases` over HTTPS, and checks it against the SHA-256 sum pinned beside the version; on a mismatch it stops before extracting anything;
+  2. runs that release's `scripts/install.sh --no-widget`, which copies the program to `~/.local/bin/omaremote`, installs the systemd user unit `~/.config/systemd/user/omaremote.service` and enables and starts it with `systemctl --user` (no root), and keeps its uninstaller in `~/.local/share/omaremote/`;
+  3. only when `cloudflared` is missing, runs `omarchy pkg add cloudflared` (Omarchy's package helper; it installs Arch's `cloudflared` package and asks for your password in that terminal), then `omaremote restart-tunnel`.
+- **Start the service** (shown while the installed service is stopped): `systemctl --user enable --now omaremote.service`.
+- **Install cloudflared** (shown while it is missing): opens a terminal running `omarchy pkg add cloudflared`, then `omaremote restart-tunnel`.
 - **Copy** the Mini App link: `wl-copy`.
 - **Open the installation guide** (shown while the service is missing): opens this project's GitHub page in your browser.
 
-The widget makes no network requests itself. The bot token reaches `omaremote set-token` on stdin, never on a command line.
+The widget's QML makes no network requests itself; the only download is the pinned release in `install-service.sh`, run in a visible terminal when you press one of the two buttons above. The bot token reaches `omaremote set-token` on stdin, never on a command line.
 
 ## License
 

@@ -68,13 +68,15 @@ This installs `~/.local/bin/omaremote`, starts the `omaremote` systemd user serv
 
 ### With the widget from the Omarchy plugin marketplace
 
-The widget is also listed in the [Omarchy plugin marketplace](https://plugins.omarchy.org) (repository [omaremote-omarchy-plugin](https://github.com/voidsecurity404/omaremote-omarchy-plugin)). Add it first, then install the service as above:
+The widget is also listed in the [Omarchy plugin marketplace](https://plugins.omarchy.org) (repository [omaremote-omarchy-plugin](https://github.com/voidsecurity404/omaremote-omarchy-plugin)):
 
 ```bash
 omarchy plugin add https://github.com/voidsecurity404/omaremote-omarchy-plugin --enable
 ```
 
-`install.sh` sees the marketplace widget and leaves it alone; `omarchy plugin update sar1k.omaremote` keeps it current. The widget only controls the service, so it needs the service either way. (If the service is already installed, it put its own copy of the widget in place and `omarchy plugin add` refuses the same ID; that copy is updated with the service. To switch, run `omarchy plugin remove sar1k.omaremote` first.)
+Then click its icon and press **Install Omaremote**. A terminal runs the widget's [`install-service.sh`](plugin/sar1k.omaremote/install-service.sh): it downloads the release pinned in it, checks the archive against the SHA-256 sum pinned beside the version, installs the service as above without the widget's copy, and adds `cloudflared` with `omarchy pkg add cloudflared` when it is missing. When `omarchy plugin update sar1k.omaremote` brings a newer pin, the panel offers **Update the service**.
+
+Installing from a release as above works with the marketplace widget too: `install.sh` sees it and leaves it alone. (If the service is already installed, it put its own copy of the widget in place and `omarchy plugin add` refuses the same ID; that copy is updated with the service. To switch, run `omarchy plugin remove sar1k.omaremote` first.)
 
 ### From source
 
