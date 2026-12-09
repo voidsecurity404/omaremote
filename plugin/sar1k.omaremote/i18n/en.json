@@ -18,7 +18,7 @@
   "down.start": "Start the service",
 
   "warning.not_configured": "Enter the bot token and your Telegram ID below.",
-  "warning.cloudflared_missing": "cloudflared is not installed, so the control panel (WebApp) has no public link. The chat commands still work.",
+  "warning.cloudflared_missing": "cloudflared is not installed, so the Mini App has no public link. Install it (or, as a fallback, turn on chat buttons: omaremote set chat_controls true).",
   "warning.installCloudflared": "Install cloudflared",
   "warning.no_second_factor": "No PIN yet: anyone who gets into your Telegram can control this computer. Set a PIN below.",
 
@@ -46,7 +46,7 @@
 
   "security.pinNew": "New PIN (4–12 digits)",
   "security.pinChange": "Change PIN",
-  "security.pinHelp": "With a PIN, the terminal, files, power and other risky actions ask for it in the chat; the panel accepts Face ID / fingerprint too.",
+  "security.pinHelp": "The Mini App asks for this PIN (or Face ID / fingerprint) every time it opens, and again before risky actions.",
   "security.biometric": "Face ID / fingerprint",
   "security.sessions": { "one": "%1 open control panel", "other": "%1 open control panels" },
   "security.revoke": "Sign out all",

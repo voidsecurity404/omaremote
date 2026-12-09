@@ -18,7 +18,7 @@
   "down.start": "Servisni ishga tushirish",
 
   "warning.not_configured": "Pastda bot tokeni va Telegram ID’ingizni kiriting.",
-  "warning.cloudflared_missing": "cloudflared o‘rnatilmagan, shuning uchun boshqaruv paneli (WebApp) uchun ommaviy havola yo‘q. Chat buyruqlari baribir ishlaydi.",
+  "warning.cloudflared_missing": "cloudflared o‘rnatilmagan, shuning uchun Mini App uchun ommaviy havola yo‘q. Uni o‘rnating (zaxira sifatida chat tugmalarini yoqish mumkin: omaremote set chat_controls true).",
   "warning.installCloudflared": "cloudflared o‘rnatish",
   "warning.no_second_factor": "PIN hali yo‘q: Telegram’ingizga kirgan har kim bu kompyuterni boshqara oladi. Pastda PIN o‘rnating.",
 
@@ -46,7 +46,7 @@
 
   "security.pinNew": "Yangi PIN (4–12 raqam)",
   "security.pinChange": "PIN’ni o‘zgartirish",
-  "security.pinHelp": "PIN bo‘lsa, terminal, fayllar, o‘chirish va boshqa xavfli amallar chatda PIN so‘raydi; panel Face ID / barmoq izini ham qabul qiladi.",
+  "security.pinHelp": "Mini App har ochilganda shu PIN’ni (yoki Face ID / barmoq izini) so‘raydi, xavfli amallardan oldin yana tasdiq oladi.",
   "security.biometric": "Face ID / barmoq izi",
   "security.sessions": { "one": "%1 ta ochiq panel", "other": "%1 ta ochiq panel" },
   "security.revoke": "Hammasidan chiqarish",

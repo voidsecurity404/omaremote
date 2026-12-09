@@ -18,7 +18,7 @@
   "down.start": "Запустить службу",
 
   "warning.not_configured": "Укажите ниже токен бота и ваш Telegram ID.",
-  "warning.cloudflared_missing": "cloudflared не установлен, поэтому у панели управления (WebApp) нет публичной ссылки. Команды в чате работают.",
+  "warning.cloudflared_missing": "cloudflared не установлен, поэтому у Mini App нет публичной ссылки. Установите его (или, как запасной вариант, включите кнопки в чате: omaremote set chat_controls true).",
   "warning.installCloudflared": "Установить cloudflared",
   "warning.no_second_factor": "PIN не задан: любой, кто войдёт в ваш Telegram, сможет управлять компьютером. Задайте PIN ниже.",
 
@@ -46,7 +46,7 @@
 
   "security.pinNew": "Новый PIN (4–12 цифр)",
   "security.pinChange": "Сменить PIN",
-  "security.pinHelp": "С PIN терминал, файлы, питание и другие опасные действия в чате требуют его; панель также принимает Face ID / отпечаток.",
+  "security.pinHelp": "Mini App спрашивает этот PIN (или Face ID / отпечаток) при каждом открытии и ещё раз перед опасными действиями.",
   "security.biometric": "Face ID / отпечаток",
   "security.sessions": { "one": "%1 открытая панель", "few": "%1 открытые панели", "many": "%1 открытых панелей", "other": "%1 открытой панели" },
   "security.revoke": "Завершить все",
