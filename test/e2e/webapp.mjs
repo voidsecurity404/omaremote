@@ -6,6 +6,7 @@
 // real. The stub's confirm/popup answer "cancel" unless a step opts in.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') ? [...a, [v.slice(2), arr[i + 1]]] : a), []))
@@ -149,8 +150,21 @@ async function typeText(text) { await send('Input.insertText', { text }) }
 async function pressEnter() {
   for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
 }
+// Screenshots get shared (bug reports, the marketplace preview), so they never
+// show this computer's own details: its host name, the open window's title
+// and its network addresses are swapped for neutral ones before each shot.
+const SCRUB = `(() => {
+  const host = ${JSON.stringify(os.hostname())}
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  for (let n; (n = walker.nextNode());) {
+    if (host.length > 2 && n.nodeValue.includes(host)) n.nodeValue = n.nodeValue.split(host).join('omarchy')
+  }
+  for (const e of document.querySelectorAll('.hero-sub')) if (e.textContent.startsWith('🪟')) e.textContent = '🪟 Alacritty — ~/Projects'
+  for (const e of document.querySelectorAll('.stat-v.mono')) if (/\\d+\\.\\d+\\.\\d+\\.\\d+|[0-9a-f]*:[0-9a-f]*:/i.test(e.textContent)) e.textContent = '192.168.1.20/24'
+})()`
 let shotN = 0
 async function shot(name) {
+  await send('Runtime.evaluate', { expression: SCRUB })
   const r = await send('Page.captureScreenshot', { format: 'png' })
   const f = path.join(out, `${String(++shotN).padStart(2, '0')}-${name}.png`)
   fs.writeFileSync(f, Buffer.from(r.data, 'base64'))

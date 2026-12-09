@@ -2,10 +2,14 @@
 # Install Omaremote for the current user:
 #   ~/.local/bin/omaremote, a systemd user service, and the bar widget.
 #
-#   scripts/install.sh [path/to/omaremote-binary]
+#   scripts/install.sh [--no-widget] [path/to/omaremote-binary]
 #
-# Without an argument the binary is built from source (needs Go). The WebApp
-# is embedded in the binary, so Node is only needed to change the WebApp.
+# Without a binary it is built from source (needs Go). The WebApp is embedded
+# in the binary, so Node is only needed to change the WebApp.
+#
+# The bar widget is left alone when it was added from the Omarchy plugin
+# marketplace (`omarchy plugin add`, a git checkout): `omarchy plugin update`
+# keeps that one current. --no-widget skips it altogether.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,7 +21,22 @@ DOC_DIR="$HOME/.local/share/doc/omaremote"
 say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
 
-binary=${1:-}
+widget=1
+binary=""
+for arg in "$@"; do
+  case "$arg" in
+    --no-widget) widget=0 ;;
+    -h | --help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) warn "unknown option: $arg"; exit 2 ;;
+    *) binary=$arg ;;
+  esac
+done
+if [[ -d "$PLUGIN_DIR/.git" ]] && ((widget)); then
+  say "The bar widget comes from the Omarchy plugin marketplace; leaving it as it is"
+  say "(update it with: omarchy plugin update sar1k.omaremote)"
+  widget=0
+fi
+
 if [[ -z "$binary" ]]; then
   command -v go >/dev/null || { warn "Go is needed to build: sudo pacman -S go"; exit 1; }
   say "Building omaremote"
@@ -36,38 +55,41 @@ systemctl --user daemon-reload
 systemctl --user enable omaremote.service >/dev/null
 systemctl --user restart omaremote.service
 
-say "Installing the bar widget"
-# Stage outside the plugins folder: the shell scans every folder in it, and
-# would register a temporary copy under its own path.
-mkdir -p "$(dirname "$PLUGIN_DIR")"
-stage=$(mktemp -d "$(dirname "$(dirname "$PLUGIN_DIR")")/.omaremote-plugin.XXXXXX")
-trap 'rm -rf "$stage"' EXIT
-cp -r "$ROOT/plugin/sar1k.omaremote/." "$stage/"
-rm -rf "$stage/tests"
-chmod 755 "$stage"
-updating=0
-[[ -d "$PLUGIN_DIR" ]] && updating=1
-rm -rf "$PLUGIN_DIR"
-mv "$stage" "$PLUGIN_DIR"
-if command -v omarchy >/dev/null; then
-  omarchy plugin validate "$PLUGIN_DIR" >/dev/null || warn "plugin validation reported a problem"
-  # The shell needs a moment to discover a newly copied plugin.
-  placed=0
-  for _ in $(seq 1 20); do
-    if omarchy bar put sar1k.omaremote --section right >/dev/null 2>&1; then placed=1; break; fi
-    sleep 0.5
-  done
-  ((placed)) || warn "could not add the widget to the bar; run: omarchy bar put sar1k.omaremote"
-  # A running widget keeps its compiled QML across a plugin reload, so new
-  # code only shows after the shell restarts.
-  if ((updating)); then
-    say "Restarting the Omarchy shell to load the new widget"
-    omarchy restart shell >/dev/null 2>&1 || warn "restart the shell to see the new widget: omarchy restart shell"
+install_widget() {
+  say "Installing the bar widget"
+  # Stage outside the plugins folder: the shell scans every folder in it, and
+  # would register a temporary copy under its own path.
+  mkdir -p "$(dirname "$PLUGIN_DIR")"
+  stage=$(mktemp -d "$(dirname "$(dirname "$PLUGIN_DIR")")/.omaremote-plugin.XXXXXX")
+  trap 'rm -rf "$stage"' EXIT
+  cp -r "$ROOT/plugin/sar1k.omaremote/." "$stage/"
+  rm -rf "$stage/tests"
+  chmod 755 "$stage"
+  updating=0
+  [[ -d "$PLUGIN_DIR" ]] && updating=1
+  rm -rf "$PLUGIN_DIR"
+  mv "$stage" "$PLUGIN_DIR"
+  if command -v omarchy >/dev/null; then
+    omarchy plugin validate "$PLUGIN_DIR" >/dev/null || warn "plugin validation reported a problem"
+    # The shell needs a moment to discover a newly copied plugin.
+    placed=0
+    for _ in $(seq 1 20); do
+      if omarchy bar put sar1k.omaremote --section right >/dev/null 2>&1; then placed=1; break; fi
+      sleep 0.5
+    done
+    ((placed)) || warn "could not add the widget to the bar; run: omarchy bar put sar1k.omaremote"
+    # A running widget keeps its compiled QML across a plugin reload, so new
+    # code only shows after the shell restarts.
+    if ((updating)); then
+      say "Restarting the Omarchy shell to load the new widget"
+      omarchy restart shell >/dev/null 2>&1 || warn "restart the shell to see the new widget: omarchy restart shell"
+    fi
   fi
-fi
+}
+if ((widget)); then install_widget; fi
 
 if ! command -v cloudflared >/dev/null; then
-  warn "cloudflared is not installed: the chat bot works, but the WebApp panel needs it."
+  warn "cloudflared is not installed: the Telegram Mini App needs it for its public HTTPS link."
   warn "Install it with: sudo pacman -S cloudflared"
 fi
 
@@ -79,6 +101,6 @@ done
 cat <<'MSG'
 
 Next: click the Omaremote icon in the bar, paste your bot token from
-@BotFather and your numeric Telegram ID (ask @userinfobot), then open your
-bot in Telegram and press Start.
+@BotFather and your numeric Telegram ID (ask @userinfobot), pick Русский or
+English, then open your bot in Telegram and press Start.
 MSG

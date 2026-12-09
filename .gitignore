@@ -3,3 +3,4 @@
 /webapp/.vite/
 *.test
 *.out
+/dist/

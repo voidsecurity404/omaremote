@@ -3,8 +3,9 @@
 pkgname=omaremote
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="Control your Omarchy computer from Telegram: bot, WebApp panel and bar widget"
+pkgdesc="Control your Omarchy computer from Telegram: Mini App panel, bot and bar widget"
 arch=('x86_64' 'aarch64')
+url='https://github.com/voidsecurity404/omaremote'
 license=('MIT')
 depends=('grim' 'wl-clipboard' 'wtype' 'libnotify' 'hyprland')
 optdepends=(

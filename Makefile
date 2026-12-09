@@ -6,12 +6,17 @@
 #   make tunnel     live check of the WebApp through a real cloudflared tunnel
 #   make install    install for the current user and start the service
 #   make uninstall  stop and remove it (keeps your settings)
+#   make release    release archives for x86_64 and aarch64 into ./dist
+#   make plugin-repo PLUGIN_REPO=../omaremote-omarchy-plugin
+#                   write the bar widget as a standalone Omarchy plugin repo
 
 VERSION ?= $(shell git describe --tags --dirty 2>/dev/null || echo 0.1.0)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X omaremote/internal/version.Version=$(VERSION) -X omaremote/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build webapp binary test e2e tunnel install uninstall clean
+PLUGIN_REPO ?= ../omaremote-omarchy-plugin
+
+.PHONY: all build webapp binary test e2e tunnel install uninstall release plugin-repo clean
 
 all: build
 
@@ -41,5 +46,11 @@ install: binary
 uninstall:
 	scripts/uninstall.sh
 
+release:
+	scripts/release.sh
+
+plugin-repo:
+	scripts/export-plugin.sh $(PLUGIN_REPO)
+
 clean:
-	rm -rf bin
+	rm -rf bin dist

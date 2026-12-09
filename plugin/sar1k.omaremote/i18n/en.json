@@ -13,7 +13,8 @@
   "hero.toggleHint": "Turn remote control on or off (right-click the bar icon does the same)",
   "hero.setupFirst": "Set the bot token and your Telegram ID first",
 
-  "down.missing": "The omaremote program was not found. Install it with: make install",
+  "down.missing": "The Omaremote service is not installed yet. It does the actual work (Telegram bot, Mini App); this widget only controls it.",
+  "down.guide": "Open the installation guide",
   "down.stopped": "The Omaremote service is not running.",
   "down.start": "Start the service",
 

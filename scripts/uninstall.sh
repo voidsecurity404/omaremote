@@ -10,5 +10,11 @@ systemctl --user disable --now omaremote.service 2>/dev/null || true
 rm -f "$UNIT_DIR/omaremote.service"
 systemctl --user daemon-reload
 rm -f "$HOME/.local/bin/omaremote"
-rm -rf "$PLUGIN_DIR" "$HOME/.local/share/doc/omaremote"
+if [[ -d "$PLUGIN_DIR" ]] && command -v omarchy >/dev/null; then
+  # Unloads the widget from the shell and removes its folder.
+  omarchy plugin remove sar1k.omaremote --yes >/dev/null 2>&1 || rm -rf "$PLUGIN_DIR"
+else
+  rm -rf "$PLUGIN_DIR"
+fi
+rm -rf "$HOME/.local/share/doc/omaremote"
 echo "Omaremote removed. Settings kept in ${XDG_CONFIG_HOME:-$HOME/.config}/omaremote"

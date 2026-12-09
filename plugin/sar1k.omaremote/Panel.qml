@@ -40,6 +40,8 @@ Panel {
   property var remote: null
   property bool daemonUp: false
   property bool cliMissing: false
+  // Where to get the Omaremote service when it is not installed.
+  readonly property string installGuideUrl: "https://github.com/voidsecurity404/omaremote#install"
   property bool gotLine: false
 
   // Result of the last action, shown under the hero.
@@ -409,6 +411,13 @@ Panel {
               foreground: root.foreground
               fontFamily: root.fontFamily
               onClicked: root.startDaemon()
+            }
+            Button {
+              visible: root.phase === "missing"
+              text: strings.t("down.guide")
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: Qt.openUrlExternally(root.installGuideUrl)
             }
           }
 

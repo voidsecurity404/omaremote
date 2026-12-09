@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "sar1k.omaremote",
-  "name": "Omaremote",
+  "name": "Omaremote: Telegram remote control",
   "version": "0.1.0",
   "author": "sar1k",
   "license": "MIT",
-  "description": "Control this computer from Telegram: bot token, admin ID, on/off switch, security and live activity in the Omarchy bar.",
+  "description": "Control this computer from Telegram through a locked Mini App: screen, terminal, files, power and more, opened only with your PIN or Face ID. The bar panel sets up the bot, turns remote control on or off and shows who is connected. Needs the Omaremote service (see README).",
   "kinds": [
     "bar-widget"
   ],

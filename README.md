@@ -1,114 +1,164 @@
 # Omaremote
 
-Omarchy kompyuteringizni Telegram orqali boshqarish: botdagi **Mini App (boshqaruv paneli)** va yuqoridagi **bar vidjeti**.
+Control your [Omarchy](https://omarchy.org) computer from Telegram: a locked **Mini App** inside your bot does the work, and an **Omarchy bar widget** sets it up and shows who is connected.
 
-Hammasi Mini App ichida: chatda faqat **«Открыть панель управления» / «Open control panel»** tugmasi (va pastdagi «Управление» / «Control» menyu tugmasi) hamda ogohlantirishlar bo‘ladi. Panel har ochilganda qulflangan — PIN yoki Face ID kiritilmaguncha hech narsa ko‘rinmaydi.
+![Omaremote in Telegram: lock screen, home and terminal](packaging/omarchy-plugin/preview.png)
 
-Bot **faqat siz kiritgan Telegram ID’ga** javob beradi. Boshqa har qanday odam javob olmaydi, uning urinishi esa sizga xabar qilinadi.
+Everything happens in the Mini App. The chat only holds one **Open control panel** button (plus the **Control** menu button) and alerts. Every time the panel opens it is locked until you enter your PIN or use Face ID / fingerprint.
 
-## Imkoniyatlar
+The bot answers **only the Telegram user ID you enter**. Anyone else gets no reply, and you are told about the attempt.
 
-Quyidagi jadvaldagi «Chat» ustuni — zaxira rejim: Mini App havolasi ishlamay qolsa, Настройки → **Кнопки в чате (запасной вариант)** (Settings → **Chat buttons (fallback)**) yoki `omaremote set chat_controls true` bilan chatga eski tugmalar qaytadi (standart holatda o‘chiq).
+The program speaks **Russian and English**; you pick the language.
 
-| | Chat (zaxira) | Mini App |
+## Features
+
+| | Mini App | Chat (fallback) |
 |---|---|---|
-| Skrinshot (butun ekran, oyna, monitor), asl PNG | ✅ | ✅ |
-| Jonli ekran (FPS/sifat tanlash) | — | ✅ |
-| Terminal (to‘liq PTY, bir nechta tab, qayta ulanish, maxsus tugmalar) | shell rejimi | ✅ |
-| Fayllar: ko‘rish, yuklab olish (papka — zip), yuklash, nomlash, savatga | ✅ | ✅ |
-| O‘chirish / qayta yoqish / uyqu / qulflash / chiqish, taymer bilan | ✅ | ✅ |
-| Jarayonlar (CPU/RAM bo‘yicha), to‘xtatish | ✅ | ✅ |
-| Tizim holati: CPU, RAM, disk, harorat, batareya, tarmoq | ✅ | ✅ |
-| Ekranni yozib olish (video chatga keladi), veb-kamera surati | ✅ | ✅ |
-| Clipboard o‘qish/yozish, ekranga xabar, link ochish | ✅ | ✅ |
-| Ovoz, yorqinlik, media pleyer (MPRIS) | ✅ | ✅ |
-| Oynalar va workspace’lar (Hyprland), ilova ochish | ✅ | ✅ |
-| Omarchy: tema, fon, tungi rejim, uyg‘oq turish, bezovta qilmaslik, quvvat profili | ✅ | ✅ |
-| Masofaviy klaviatura va sichqoncha | — | ✅ |
-| Makroslar — saqlangan bir bosishli buyruqlar | ✅ | ✅ |
-| Faoliyat jurnali | ✅ | ✅ |
-| Favqulodda to‘xtatish (panic) | ✅ | ✅ |
+| Screenshot (whole screen, window or monitor), original PNG | ✅ | ✅ |
+| Live screen (choose FPS and quality) | ✅ | — |
+| Terminal: full PTY, several tabs, reconnects, special keys | ✅ | shell mode |
+| Files: browse, download (folders as zip), upload, rename, move to trash | ✅ | ✅ |
+| Shut down / reboot / sleep / lock / log out, with a timer | ✅ | ✅ |
+| Processes by CPU or memory, end a process | ✅ | ✅ |
+| System: CPU, memory, disk, temperature, battery, network | ✅ | ✅ |
+| Screen recording (the video comes to the chat), webcam photo | ✅ | ✅ |
+| Clipboard read and write, message on screen, open a link | ✅ | ✅ |
+| Volume, brightness, media players (MPRIS) | ✅ | ✅ |
+| Windows and workspaces (Hyprland), launch apps | ✅ | ✅ |
+| Omarchy: theme, background, night light, stay awake, do not disturb, power profile | ✅ | ✅ |
+| Remote keyboard and mouse | ✅ | — |
+| Macros: saved one-tap commands | ✅ | ✅ |
+| Activity log | ✅ | ✅ |
+| Panic button | ✅ | ✅ |
 
-**Ogohlantirishlar Telegram’ga:** kompyuter yoqildi/uyg‘ondi, uxlash/o‘chish oldidan, batareya kam, harorat yuqori, disk to‘lyapti, begona odam botga yozdi, PIN xato kiritildi, ixtiyoriy — kompyuter bildirishnomalarini chatga ko‘chirish.
+The chat column is a fallback, off by default. If the Mini App link stops working, turn it on in Settings → **Chat buttons (fallback)** or with `omaremote set chat_controls true`.
 
-## Xavfsizlik
+**Alerts in Telegram:** the computer came online or woke up, it is about to sleep or shut down, low battery, high temperature, disk almost full, a stranger wrote to the bot, a wrong PIN. Optionally, desktop notifications are forwarded to the chat.
 
-- **Faqat admin:** har bir xabar `from.id == admin` va shaxsiy chat ekanligi tekshiriladi. Guruhlar va boshqa odamlar e’tiborsiz qoldiriladi.
-- **WebApp:** Telegram imzolagan `initData` serverda HMAC-SHA256 bilan tekshiriladi (bot tokeni kaliti bilan), muddati va admin ID’si ham. Panel faqat maxfiy tasodifiy yo‘l (`/<32 belgi>/`) orqali ochiladi, CSP faqat Telegram ichida ochilishga ruxsat beradi.
-- **Qulf:** PIN (PBKDF2-SHA256, 600 000 iteratsiya) va/yoki **Face ID / barmoq izi** (Telegram BiometricManager).
-  - Mini App har ochilganda qulf ekrani chiqadi; server qulfdan chiqarilmagan seansga hech narsa bermaydi (ekran, fayllar, terminal, hatto tizim holati ham).
-  - PIN hali bo‘lmasa, panel avval PIN yaratishni so‘raydi, keyin Face ID’ni taklif qiladi.
-  - Terminal, fayllar, buyruqlar kabi xavfli amallar qulfdan chiqqandan bir necha daqiqa o‘tgach qayta tasdiq so‘raydi.
-  - Yagona himoyani (oxirgi PIN yoki Face ID’ni) paneldan o‘chirib bo‘lmaydi.
-  - 5 ta xato urinish → 15 daqiqa blok va sizga ogohlantirish.
-- **Sirlar:** bot tokeni, PIN xeshi `~/.config/omaremote/secrets.json` (0600) faylida. Token hech qachon buyruq qatoriga qo‘yilmaydi (bar paneli uni stdin orqali uzatadi).
-- **Maxfiylik:** ixtiyoriy ravishda — panel ochilganda yoki skrinshot/kamera olinganda kompyuter ekranida bildirishnoma chiqadi.
-- **Panic:** bar panelida, chatda yoki WebApp’da — barcha seanslar yopiladi, bot o‘chadi, ekran qulflanadi va avtostart o‘chiriladi.
+## Install
 
-## O‘rnatish
+You need Omarchy (Hyprland) and, for the Mini App's public HTTPS link, `cloudflared`:
 
 ```bash
-cd ~/Projects/omaremote
-make install          # ~/.local/bin/omaremote + systemd user servis + bar vidjeti
-sudo pacman -S cloudflared   # WebApp panel uchun HTTPS havola (chat-bot usiz ham ishlaydi)
+sudo pacman -S cloudflared
 ```
 
-Keyin:
+### From a release (recommended)
 
-1. Telegram’da **@BotFather** → `/newbot` → tokenni nusxalang.
-2. **@userinfobot** sizning raqamli ID’ingizni ko‘rsatadi.
-3. Bardagi **Omaremote** ikonkasini bosing → tokenni va ID’ni kiriting → **Сохранить / Save**. Shu panelda bot va Mini App tilini tanlang: **Русский** yoki **English**.
-4. Botingizni oching va **Start** bosing → **«Открыть панель управления» / «Open control panel»**.
-5. Birinchi ochilishda panel PIN yaratishni so‘raydi, keyin Face ID / barmoq izini yoqishni taklif qiladi. Keyingi safar Face ID bilan bir zumda ochiladi.
+```bash
+ver=v0.1.0
+arch=$(uname -m)          # x86_64 or aarch64
+base=https://github.com/voidsecurity404/omaremote/releases/download/$ver
+curl -LO "$base/omaremote-$ver-linux-$arch.tar.gz" -LO "$base/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS
+tar xzf "omaremote-$ver-linux-$arch.tar.gz"
+cd "omaremote-$ver-linux-$arch"
+scripts/install.sh bin/omaremote
+```
 
-Bar ikonkasi: chap tugma — panel, **o‘ng tugma — yoqish/o‘chirish**. Ikonka o‘chiq holatda xira, kimdir ulanganda (terminal, jonli ekran) urgent rangda bo‘ladi. Panel Omarchy tilida ko‘rinadi (rus bo‘lsa ruscha, boshqa hollarda inglizcha); bot va Mini App tili alohida tanlanadi (pastda «Tillar»).
+This installs `~/.local/bin/omaremote`, starts the `omaremote` systemd user service and puts the widget on the bar.
 
-### Eslatmalar
+### With the widget from the Omarchy plugin marketplace
 
-- **Disk shifrlangan (LUKS):** masofadan qayta yoqilsa, kompyuter disk parolini kutadi va kimdir kiritmaguncha oflayn bo‘ladi. Bot bu haqda ogohlantiradi.
-- **Masofaviy klik** uchun `ydotool` kerak: `sudo pacman -S ydotool && systemctl --user enable --now ydotool`. Klaviatura (`wtype`) va sichqonchani siljitish usiz ham ishlaydi.
-- **Ekranni yozish** — `gpu-screen-recorder`, **kamera** — `ffmpeg` (Omarchy’da odatda bor).
-- Cloudflare quick tunnel har qayta ishga tushganda yangi havola beradi; bot menyu tugmasini avtomatik yangilaydi. Havola Cloudflare DNS’ida e’lon qilingandan keyingina botga beriladi (odatda 15–25 soniya), shunda telefon uni darhol ocha oladi.
+The widget is also listed in the [Omarchy plugin marketplace](https://plugins.omarchy.org) (repository [omaremote-omarchy-plugin](https://github.com/voidsecurity404/omaremote-omarchy-plugin)). Add it first, then install the service as above:
 
-## Tillar
+```bash
+omarchy plugin add https://github.com/voidsecurity404/omaremote-omarchy-plugin --enable
+```
 
-Omaremote ikki tilda ishlaydi: **rus** va **ingliz**. Bot xabarlari, ogohlantirishlar, Mini App (qulf ekrani va xato xabarlari ham) tanlangan tilda bo‘ladi. Tilni foydalanuvchining o‘zi tanlaydi, Telegram tiliga qarab avtomatik almashmaydi.
+`install.sh` sees the marketplace widget and leaves it alone; `omarchy plugin update sar1k.omaremote` keeps it current. The widget only controls the service, so it needs the service either way. (If the service is already installed, it put its own copy of the widget in place and `omarchy plugin add` refuses the same ID; that copy is updated with the service. To switch, run `omarchy plugin remove sar1k.omaremote` first.)
 
-- Bar paneli → **Язык бота и Mini App** (Bot and Mini App language): **Русский** yoki **English**.
-- Mini App → Ещё → Настройки → Язык (More → Settings → Language).
-- Terminal: `omaremote set language ru` yoki `omaremote set language en`.
+### From source
 
-Til hali tanlanmagan bo‘lsa, kompyuter tili rus bo‘lsa ruscha, aks holda inglizcha turadi.
+```bash
+git clone https://github.com/voidsecurity404/omaremote
+cd omaremote
+make install    # needs Go; Node is only needed to change the Mini App
+```
+
+## Set up
+
+1. In Telegram, open **@BotFather**, send `/newbot` and copy the token.
+2. **@userinfobot** shows your numeric Telegram ID.
+3. Click the **Omaremote** icon in the bar, enter the token and the ID, then **Save**. Pick the language there: **Русский** or **English**.
+4. Open your bot and press **Start**, then **Open control panel**.
+5. On first open the panel asks you to create a PIN, then offers Face ID / fingerprint. After that it opens with Face ID straight away.
+
+Bar icon: left click opens the panel, **right click turns remote control on or off**. The icon is dimmed while off, and turns the urgent color while someone is connected (terminal, live screen).
+
+## Security
+
+- **Admin only.** Every update is checked for `from.id == admin` and a private chat. Groups and other people are ignored.
+- **Mini App login.** The `initData` Telegram signs is verified on the server with HMAC-SHA256 (keyed by the bot token), together with its age and the admin ID. The panel is served only under a random secret path (`/<32 characters>/`), and its CSP allows it to open only inside Telegram.
+- **Lock.** A PIN (PBKDF2-SHA256, 600,000 iterations) and/or **Face ID / fingerprint** (Telegram BiometricManager).
+  - Every time the Mini App opens it shows the lock screen. The server gives a locked session nothing: not the screen, files or terminal, not even system status.
+  - Without a PIN yet, the panel asks you to create one first, then offers Face ID.
+  - Risky actions (terminal, files, commands) ask again a few minutes after unlocking.
+  - The last remaining lock (PIN or Face ID) cannot be removed from the panel.
+  - 5 wrong attempts lock it for 15 minutes and alert you.
+- **Secrets.** The bot token and the PIN hash live in `~/.config/omaremote/secrets.json` (mode 0600). The token never goes on a command line: the bar panel passes it on stdin.
+- **Privacy.** Optionally, a notification shows on the computer when the panel opens or a screenshot or photo is taken.
+- **Panic.** From the bar panel or the Mini App: every session ends, the bot stops, the screen locks and autostart is turned off.
+
+## Languages
+
+Bot messages, alerts and the whole Mini App (lock screen and error messages too) are in the language you pick: **Russian** or **English**. It does not follow the Telegram app's language.
+
+- Bar panel → **Bot and Mini App language**.
+- Mini App → More → Settings → Language.
+- `omaremote set language ru` or `omaremote set language en`.
+
+Until you pick one, a Russian system starts in Russian and any other in English. The bar panel itself follows Omarchy's language.
+
+## Notes
+
+- **Encrypted disk (LUKS):** after a remote reboot the computer waits for the disk password and stays offline until someone types it. The bot warns you before.
+- **Remote clicks** need `ydotool`: `sudo pacman -S ydotool && systemctl --user enable --now ydotool`. Typing (`wtype`) and moving the pointer work without it.
+- **Screen recording** uses `gpu-screen-recorder`, the **webcam** `ffmpeg` (both usually present on Omarchy). Brightness uses `brightnessctl`.
+- A Cloudflare quick tunnel gets a new link on every start; the bot updates its menu button by itself. The link is handed to the bot only once Cloudflare's DNS publishes it (usually 15–25 s), so the phone can open it at once.
 
 ## CLI
 
 ```
-omaremote status            holat
-omaremote enable|disable    yoqish / o‘chirish
-omaremote set-token         tokenni stdin’dan o‘qiydi
-omaremote set-admin <id>    admin ID
+omaremote status            current state
+omaremote enable|disable    turn remote control on or off
+omaremote set-token         read the bot token from stdin
+omaremote set-admin <id>    your Telegram user ID
 omaremote pin set|clear     PIN
-omaremote test              sinov xabari
-omaremote revoke            barcha WebApp seanslari va terminallarni yopish
-omaremote cancel            rejalashtirilgan o‘chirishni bekor qilish
-omaremote panic             favqulodda to‘xtatish
-omaremote audit -n 50       faoliyat jurnali
+omaremote test              send a test message
+omaremote revoke            end every Mini App session and terminal
+omaremote cancel            cancel a scheduled shutdown
+omaremote panic             emergency stop
+omaremote audit -n 50       activity log
 omaremote set language ru|en
 omaremote set tunnel_provider cloudflared|manual|none
 ```
 
-Sozlamalar: `~/.config/omaremote/config.json`, jurnal: `~/.local/state/omaremote/audit.jsonl`, servis loglari: `journalctl --user -u omaremote`.
+Settings: `~/.config/omaremote/config.json`. Activity log: `~/.local/state/omaremote/audit.jsonl`. Service logs: `journalctl --user -u omaremote`.
 
-## Ishlab chiqish
+## Uninstall
+
+From the release folder or the source tree:
 
 ```bash
-make test     # go vet, go test -race (unit + soxta Telegram bilan integratsiya), plagin testlari
-make e2e      # bosib chiqish testlari: WebApp — headless Chromium’da (soxta Telegram, internet kerak emas),
-              # bar vidjeti — haqiqiy Quickshell’da alohida daemon bilan (sizning sozlamalaringizga tegmaydi)
-make tunnel   # haqiqiy cloudflared tunnel orqali WebApp’ni internetdan tekshirish (soxta Telegram bilan)
-make build    # WebApp (Vite + Preact + xterm.js) va binar
+scripts/uninstall.sh                                   # service, binary and bar widget
+rm -rf ~/.config/omaremote ~/.local/state/omaremote    # also forget the token, PIN and log
 ```
 
-Tuzilma: `cmd/omaremote` (CLI + daemon), `internal/*` (bot, web, terminal, tunnel, auth…), `webapp/` (Telegram Mini App), `plugin/sar1k.omaremote/` (Quickshell bar vidjeti), `packaging/` (systemd, PKGBUILD).
+## Development
 
-Litsenziya: MIT.
+```bash
+make test        # go vet, go test -race (unit + integration against a fake Telegram), widget tests
+make e2e         # click-through tests: the Mini App in headless Chromium (fake Telegram, no internet),
+                 # the bar widget in a real Quickshell with its own daemon (your settings are untouched)
+make tunnel      # the Mini App checked from the internet through a real cloudflared tunnel
+make build       # Mini App (Vite + Preact + xterm.js) and the binary
+make release     # release archives for x86_64 and aarch64 in ./dist
+make plugin-repo # the bar widget as a standalone Omarchy plugin repository
+```
+
+Layout: `cmd/omaremote` (CLI and daemon), `internal/*` (bot, web, terminal, tunnel, auth…), `webapp/` (Telegram Mini App), `plugin/sar1k.omaremote/` (Quickshell bar widget), `packaging/` (systemd, PKGBUILD, the plugin repository's README and preview).
+
+## License
+
+MIT
