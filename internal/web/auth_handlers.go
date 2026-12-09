@@ -187,7 +187,7 @@ func (s *Server) handleBiometricRegister(w http.ResponseWriter, r *http.Request)
 	if n := s.host.Notifier(); n != nil {
 		go n.SendText(s.t("alert.biometric"))
 	}
-	s.host.Changed()
+	s.host.FactorsChanged()
 	writeJSON(w, http.StatusOK, map[string]string{"secret": secret})
 }
 
@@ -211,7 +211,7 @@ func (s *Server) handleBiometricDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.host.Changed()
+	s.host.FactorsChanged()
 	writeJSON(w, http.StatusOK, s.me(session(r)))
 }
 
@@ -246,7 +246,7 @@ func (s *Server) handlePinSet(w http.ResponseWriter, r *http.Request) {
 	mins := s.host.Config().Security.ElevationMinutes
 	s.host.Sessions().Elevate(sess.Token, time.Duration(mins)*time.Minute)
 	sess, _ = s.host.Sessions().Get(sess.Token)
-	s.host.Changed()
+	s.host.FactorsChanged()
 	writeJSON(w, http.StatusOK, s.me(sess))
 }
 
@@ -260,7 +260,7 @@ func (s *Server) handlePinDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.host.Changed()
+	s.host.FactorsChanged()
 	writeJSON(w, http.StatusOK, s.me(session(r)))
 }
 
@@ -273,7 +273,7 @@ func (s *Server) handleSessionRevoke(w http.ResponseWriter, r *http.Request) {
 	if id == "all" {
 		n := s.host.Sessions().RevokeAll()
 		s.audit("sessions.revoke_all", "", nil)
-		s.host.Changed()
+		s.host.FactorsChanged()
 		writeJSON(w, http.StatusOK, map[string]int{"revoked": n})
 		return
 	}

@@ -6,7 +6,7 @@
 # Each archive installs with: scripts/install.sh bin/omaremote
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-VERSION=${VERSION:-$(git -C "$ROOT" describe --tags --dirty 2>/dev/null || echo 0.1.0)}
+VERSION=${VERSION:-$(git -C "$ROOT" describe --tags --dirty 2>/dev/null || echo 0.1.1)}
 COMMIT=$(git -C "$ROOT" rev-parse --short HEAD)
 OUT="$ROOT/dist"
 rm -rf "$OUT"

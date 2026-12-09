@@ -367,21 +367,44 @@ func (b *Bot) Farewell(text string) {
 	_, _ = b.c.SendMessage(ctx, b.admin, text, tg.SendOpts{})
 }
 
-// --- elevation (PIN in chat) --------------------------------------------------
+// --- the chat lock (PIN in chat) -----------------------------------------------
+//
+// Chat controls are a fallback for the Mini App and keep its rule: nothing
+// can be controlled until a PIN exists, and every action needs the chat
+// unlocked with that PIN in the last few minutes. Face ID cannot be given in
+// a chat, so chat controls need a PIN even when Face ID is set up.
 
-// needsPIN reports whether a dangerous chat action must first be unlocked.
+// hasPIN reports whether a PIN is set.
+func (b *Bot) hasPIN() bool { return b.host.Store().Secrets().PinHash != "" }
+
+// chatReady reports whether chat controls are on and usable (a PIN exists).
+// Otherwise the chat only opens the Mini App.
+func (b *Bot) chatReady() bool { return b.chatControls() && b.hasPIN() }
+
+// needsPIN reports whether the chat is locked: not unlocked with the PIN in
+// the last few minutes.
 func (b *Bot) needsPIN() bool {
-	sec := b.host.Store().Secrets()
-	if sec.PinHash == "" {
-		return false
-	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return time.Now().After(b.elevated)
+	return !time.Now().Before(b.elevated)
 }
 
-// guard runs fn now, or asks for the PIN first when one is set.
+// Lock ends the chat's unlocked period and drops an action waiting for the
+// PIN: after the PIN or Face ID changed, or every session was revoked.
+func (b *Bot) Lock() {
+	b.mu.Lock()
+	b.elevated = time.Time{}
+	b.awaitPIN = nil
+	b.mu.Unlock()
+}
+
+// guard runs fn once the chat is unlocked, asking for the PIN first. Without
+// a PIN it never runs fn. An empty label asks to unlock the chat as a whole.
 func (b *Bot) guard(ctx context.Context, label string, fn func(ctx context.Context)) {
+	if !b.hasPIN() {
+		b.reply(ctx, b.t("chat.need_pin"))
+		return
+	}
 	if !b.needsPIN() {
 		fn(ctx)
 		return
@@ -393,6 +416,10 @@ func (b *Bot) guard(ctx context.Context, label string, fn func(ctx context.Conte
 	b.mu.Lock()
 	b.awaitPIN = &pendingAction{label: label, run: fn, expires: time.Now().Add(2 * time.Minute)}
 	b.mu.Unlock()
+	if label == "" {
+		b.reply(ctx, b.t("chat.locked", b.host.Config().Security.ElevationMinutes))
+		return
+	}
 	b.reply(ctx, b.t("pin.ask", esc(label)))
 }
 

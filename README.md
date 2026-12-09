@@ -31,7 +31,7 @@ The program speaks **Russian and English**; you pick the language.
 | Activity log | ✅ | ✅ |
 | Panic button | ✅ | ✅ |
 
-The chat column is a fallback, off by default. If the Mini App link stops working, turn it on in Settings → **Chat buttons (fallback)** or with `omaremote set chat_controls true`.
+The chat column is a fallback, off by default. If the Mini App link stops working, turn it on in Settings → **Chat buttons (fallback)** or with `omaremote set chat_controls true`. It needs a PIN, like the Mini App: it cannot be turned on without one, and the chat asks for the PIN before any action (see Security).
 
 **Alerts in Telegram:** the computer came online or woke up, it is about to sleep or shut down, low battery, high temperature, disk almost full, a stranger wrote to the bot, a wrong PIN. Optionally, desktop notifications are forwarded to the chat.
 
@@ -46,7 +46,7 @@ sudo pacman -S cloudflared
 ### From a release (recommended)
 
 ```bash
-ver=v0.1.0
+ver=v0.1.1
 arch=$(uname -m)          # x86_64 or aarch64
 base=https://github.com/voidsecurity404/omaremote/releases/download/$ver
 curl -LO "$base/omaremote-$ver-linux-$arch.tar.gz" -LO "$base/SHA256SUMS"
@@ -84,6 +84,8 @@ make install    # needs Go; Node is only needed to change the Mini App
 4. Open your bot and press **Start**, then **Open control panel**.
 5. On first open the panel asks you to create a PIN, then offers Face ID / fingerprint. After that it opens with Face ID straight away.
 
+Until a PIN exists, nothing on the computer can be controlled: the Mini App shows only the create-PIN screen, and the chat only offers the panel. You can also set the PIN first, in the bar panel.
+
 Bar icon: left click opens the panel, **right click turns remote control on or off**. The icon is dimmed while off, and turns the urgent color while someone is connected (terminal, live screen).
 
 ## Security
@@ -96,6 +98,7 @@ Bar icon: left click opens the panel, **right click turns remote control on or o
   - Risky actions (terminal, files, commands) ask again a few minutes after unlocking.
   - The last remaining lock (PIN or Face ID) cannot be removed from the panel.
   - 5 wrong attempts lock it for 15 minutes and alert you.
+- **Chat buttons (fallback, off by default)** keep the same rule. They need a PIN (Face ID cannot be given in a chat): they cannot be turned on without one, and while there is none the chat only offers the panel. With a PIN, the chat is locked: every command and button, even the status, first asks for the PIN (the message is deleted at once), which unlocks the chat for a few minutes (Settings → **Stay unlocked for**, 10 by default). Changing the PIN or Face ID, or ending all sessions, locks it again.
 - **Secrets.** The bot token and the PIN hash live in `~/.config/omaremote/secrets.json` (mode 0600). The token never goes on a command line: the bar panel passes it on stdin.
 - **Privacy.** Optionally, a notification shows on the computer when the panel opens or a screenshot or photo is taken.
 - **Panic.** From the bar panel or the Mini App: every session ends, the bot stops, the screen locks and autostart is turned off.

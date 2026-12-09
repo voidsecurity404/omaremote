@@ -26,7 +26,7 @@ import (
 )
 
 func (b *Bot) commands() []tg.BotCommand {
-	if !b.chatControls() {
+	if !b.chatReady() {
 		return []tg.BotCommand{{Command: "start", Description: b.t("cmd.start")}}
 	}
 	names := []string{"menu", "status", "ss", "sh", "power", "cam", "rec", "clip", "ps", "ls", "get", "windows", "media", "omarchy", "macros", "notify", "open", "app", "log", "settings", "panic", "help"}
@@ -75,15 +75,58 @@ func (b *Bot) replyKeyboard() *tg.ReplyKeyboard {
 
 // onMessage routes a message from the admin.
 func (b *Bot) onMessage(ctx context.Context, m *tg.Message) {
-	if !b.chatControls() {
+	if !b.chatReady() {
 		text := strings.TrimSpace(m.Text)
 		cmd, _ := cmdArgs(text)
+		if b.chatControls() {
+			b.reply(ctx, b.t("chat.need_pin"))
+		}
 		b.openPanel(ctx, cmd == "start" || fromOldKeyboard(text))
 		return
 	}
 	if b.checkPIN(ctx, m) {
 		return
 	}
+	text := strings.TrimSpace(m.Text)
+	if b.needsPIN() {
+		// Shell mode lasts only while the chat is unlocked.
+		b.mu.Lock()
+		b.shellMode = false
+		b.mu.Unlock()
+		// Digits sent while the chat is locked are a PIN attempt, even with
+		// nothing waiting for one: deleted at once and never run.
+		if looksLikePIN(text) {
+			b.mu.Lock()
+			b.awaitPIN = &pendingAction{run: func(context.Context) {}, expires: time.Now().Add(time.Minute)}
+			b.mu.Unlock()
+			b.checkPIN(ctx, m)
+			return
+		}
+	}
+	// The menu and help only show buttons; everything else waits until the
+	// chat is unlocked with the PIN.
+	if cmd, _ := cmdArgs(text); cmd == "start" || cmd == "menu" || cmd == "help" {
+		b.chatMessage(ctx, m)
+		return
+	}
+	b.guard(ctx, "", func(ctx context.Context) { b.chatMessage(ctx, m) })
+}
+
+// looksLikePIN reports whether text has the shape of a PIN (4 to 12 digits).
+func looksLikePIN(text string) bool {
+	if len(text) < 4 || len(text) > 12 {
+		return false
+	}
+	for _, r := range text {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// chatMessage runs a message in the unlocked chat.
+func (b *Bot) chatMessage(ctx context.Context, m *tg.Message) {
 	switch {
 	case m.Document != nil:
 		b.saveUpload(ctx, m.Document.FileID, m.Document.FileName, m.Document.FileSize)
@@ -321,11 +364,7 @@ func (b *Bot) welcome(ctx context.Context, first bool) {
 }
 
 func (b *Bot) menu(ctx context.Context) {
-	text := b.t("menu.title")
-	if sec := b.host.Store().Secrets(); sec.PinHash == "" {
-		text += "\n\n" + b.t("menu.no_pin")
-	}
-	b.reply(ctx, text, b.mainMenu())
+	b.reply(ctx, b.t("menu.title"), b.mainMenu())
 }
 
 func (b *Bot) statusText(ctx context.Context) string {
@@ -1303,7 +1342,6 @@ func (b *Bot) askPanic(ctx context.Context) {
 // --- callbacks ---------------------------------------------------------------------------
 
 func (b *Bot) onCallback(ctx context.Context, q *tg.CallbackQuery) {
-	data := q.Data
 	msgID := 0
 	if q.Message != nil {
 		msgID = q.Message.MessageID
@@ -1314,6 +1352,23 @@ func (b *Bot) onCallback(ctx context.Context, q *tg.CallbackQuery) {
 		_ = b.c.AnswerCallback(ctx, q.ID, b.t("panel.moved"), true)
 		return
 	}
+	if !b.hasPIN() {
+		_ = b.c.AnswerCallback(ctx, q.ID, b.t("chat.need_pin_alert"), true)
+		return
+	}
+	if b.needsPIN() {
+		// Run the button once the PIN is given; its own answer to Telegram
+		// may come too late by then, which is harmless.
+		_ = b.c.AnswerCallback(ctx, q.ID, b.t("chat.locked_alert"), false)
+		b.guard(ctx, "", func(ctx context.Context) { b.callback(ctx, q, msgID, ack) })
+		return
+	}
+	b.callback(ctx, q, msgID, ack)
+}
+
+// callback runs a button press in the unlocked chat.
+func (b *Bot) callback(ctx context.Context, q *tg.CallbackQuery, msgID int, ack func(string)) {
+	data := q.Data
 	prefix, arg, _ := strings.Cut(data, ":")
 	switch prefix {
 	case "menu":

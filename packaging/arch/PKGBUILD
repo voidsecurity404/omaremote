@@ -1,7 +1,7 @@
 # Maintainer: sar1k
 # Builds from a local checkout: run `makepkg -si` inside packaging/arch.
 pkgname=omaremote
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="Control your Omarchy computer from Telegram: Mini App panel, bot and bar widget"
 arch=('x86_64' 'aarch64')

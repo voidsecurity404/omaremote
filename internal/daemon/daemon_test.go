@@ -259,7 +259,19 @@ func TestBotEndToEnd(t *testing.T) {
 		}
 	})
 
-	t.Run("chat controls can be switched back on", func(t *testing.T) {
+	t.Run("chat controls without a PIN stay off", func(t *testing.T) {
+		// Switching them on needs a PIN...
+		c, err := control.Dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = c.Call("set", map[string]any{"key": "chat_controls", "value": true}, nil, 3*time.Second)
+		c.Close()
+		if err == nil || !strings.Contains(err.Error(), "PIN") {
+			t.Fatalf("chat controls switched on without a PIN: %v", err)
+		}
+		// ...and a config that has them on anyway (older version, PIN
+		// cleared since) still controls nothing from the chat.
 		mark := e.fake.LastSeq()
 		if _, err := e.app.Store().Update(func(c *config.Config) error { c.Security.ChatControls = true; return nil }); err != nil {
 			t.Fatal(err)
@@ -268,11 +280,26 @@ func TestBotEndToEnd(t *testing.T) {
 		if _, ok := e.fake.WaitFor(mark, 5*time.Second, func(c faketg.Call) bool { return c.Method == "setMyCommands" }); !ok {
 			t.Fatal("command menu was not refreshed")
 		}
-		if cmds := lastCommands(e.fake); len(cmds) < 10 {
-			t.Fatalf("command menu = %v", cmds)
+		if cmds := lastCommands(e.fake); len(cmds) != 1 || cmds[0] != "start" {
+			t.Fatalf("command menu = %v, want only start", cmds)
 		}
+		e.since = e.fake.LastSeq()
 		e.fake.Text(admin, "/status")
-		e.sent(admin, "CPU", 8*time.Second)
+		e.sent(admin, "need a PIN", 5*time.Second)
+		e.sent(admin, "remote control", 5*time.Second)
+		e.fake.Text(admin, "/sh echo nopin-$((40+2))")
+		e.fake.Callback(admin, "ss:all")
+		ack, ok := e.fake.WaitFor(e.since, 5*time.Second, func(c faketg.Call) bool { return c.Method == "answerCallbackQuery" })
+		if !ok || ack.Params["show_alert"] != true || !strings.Contains(fmt.Sprint(ack.Params["text"]), "PIN") {
+			t.Fatalf("button answer = %v", ack.Params)
+		}
+		time.Sleep(time.Second)
+		for _, c := range e.fake.Calls(e.since) {
+			text := fmt.Sprint(c.Params["text"]) + fmt.Sprint(c.Params["caption"])
+			if c.Method == "sendPhoto" || c.Method == "sendDocument" || strings.Contains(text, "CPU") || strings.Contains(text, "nopin-42") {
+				t.Fatalf("chat ran an action without a PIN: %s %s", c.Method, text)
+			}
+		}
 	})
 
 	t.Run("stranger is ignored and reported", func(t *testing.T) {
@@ -309,13 +336,7 @@ func TestBotEndToEnd(t *testing.T) {
 		}
 	})
 
-	t.Run("shell without PIN", func(t *testing.T) {
-		e.since = e.fake.LastSeq()
-		e.fake.Text(admin, "/sh echo omr-$((40+2))")
-		e.sent(admin, "omr-42", 10*time.Second)
-	})
-
-	t.Run("shell with PIN", func(t *testing.T) {
+	t.Run("chat with a PIN is locked until the PIN is given", func(t *testing.T) {
 		hash, err := auth.HashPIN("2580")
 		if err != nil {
 			t.Fatal(err)
@@ -323,16 +344,65 @@ func TestBotEndToEnd(t *testing.T) {
 		if err := e.app.Store().UpdateSecrets(func(s *config.Secrets) error { s.PinHash = hash; return nil }); err != nil {
 			t.Fatal(err)
 		}
+		mark := e.fake.LastSeq()
+		e.app.FactorsChanged()
+		if _, ok := e.fake.WaitFor(mark, 5*time.Second, func(c faketg.Call) bool { return c.Method == "setMyCommands" }); !ok {
+			t.Fatal("command menu was not refreshed")
+		}
+		if cmds := lastCommands(e.fake); len(cmds) < 10 {
+			t.Fatalf("command menu = %v", cmds)
+		}
+		// Every action waits for the PIN, even reading the status.
 		e.since = e.fake.LastSeq()
-		e.fake.Text(admin, "/sh echo guarded-ok")
-		e.sent(admin, "PIN", 5*time.Second)
+		e.fake.Text(admin, "/status")
+		e.sent(admin, "locked", 5*time.Second)
+		for _, c := range e.fake.Calls(e.since) {
+			if strings.Contains(fmt.Sprint(c.Params["text"]), "CPU") {
+				t.Fatal("status shown before the PIN")
+			}
+		}
+		pinMark := e.fake.LastSeq()
 		e.fake.Text(admin, "1111")
 		e.sent(admin, "Wrong PIN", 5*time.Second)
-		if _, ok := e.fake.WaitFor(0, time.Second, func(c faketg.Call) bool { return c.Method == "deleteMessage" }); !ok {
+		if _, ok := e.fake.WaitFor(pinMark, time.Second, func(c faketg.Call) bool { return c.Method == "deleteMessage" }); !ok {
 			t.Fatal("PIN message was not deleted")
 		}
 		e.fake.Text(admin, "2580")
-		e.sent(admin, "guarded-ok", 10*time.Second)
+		e.sent(admin, "Unlocked", 5*time.Second)
+		e.sent(admin, "CPU", 8*time.Second)
+		// Unlocked: the next action runs at once.
+		e.since = e.fake.LastSeq()
+		e.fake.Text(admin, "/sh echo omr-$((40+2))")
+		e.sent(admin, "omr-42", 10*time.Second)
+		// Shell mode ends when the chat locks; a PIN sent with nothing waiting
+		// for it unlocks the chat, is deleted, and never reaches the shell.
+		e.fake.Text(admin, "/sh")
+		e.sent(admin, "Shell mode", 5*time.Second)
+		e.app.FactorsChanged()
+		pinMark = e.fake.LastSeq()
+		e.fake.Text(admin, "2580")
+		e.sent(admin, "Unlocked", 5*time.Second)
+		if _, ok := e.fake.WaitFor(pinMark, time.Second, func(c faketg.Call) bool { return c.Method == "deleteMessage" }); !ok {
+			t.Fatal("PIN sent to a locked chat was not deleted")
+		}
+		time.Sleep(500 * time.Millisecond)
+		for _, c := range e.fake.Calls(pinMark) {
+			if c.Method == "sendMessage" && strings.Contains(fmt.Sprint(c.Params["text"]), "2580") {
+				t.Fatalf("the PIN was echoed: %v", c.Params["text"])
+			}
+		}
+		// A changed factor locks the chat again; a button press then waits
+		// for the PIN too.
+		e.app.FactorsChanged()
+		e.since = e.fake.LastSeq()
+		e.fake.Callback(admin, "st")
+		ack, ok := e.fake.WaitFor(e.since, 5*time.Second, func(c faketg.Call) bool { return c.Method == "answerCallbackQuery" })
+		if !ok || !strings.Contains(fmt.Sprint(ack.Params["text"]), "Locked") {
+			t.Fatalf("locked button answer = %v", ack.Params)
+		}
+		e.sent(admin, "locked", 5*time.Second)
+		e.fake.Text(admin, "2580")
+		e.sent(admin, "CPU", 8*time.Second)
 	})
 
 	t.Run("webapp", func(t *testing.T) { testWeb(t, e) })

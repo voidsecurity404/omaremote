@@ -568,6 +568,8 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	// Read before Update, which holds the store's lock.
+	pinSet := s.host.Store().Secrets().PinHash != ""
 	_, err := s.host.Store().Update(func(c *config.Config) error {
 		if !i18n.Supported(d.Language) {
 			return i18n.Err("err.bad_language")
@@ -577,6 +579,10 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		c.Privacy = d.Privacy
 		c.Shell.TimeoutSeconds = d.Timeout
 		c.Security.AllowShellInChat = d.ChatShell
+		// The chat can only be unlocked with a PIN (not Face ID).
+		if d.ChatCtl && !c.Security.ChatControls && !pinSet {
+			return i18n.Err("err.chat_needs_pin")
+		}
 		c.Security.ChatControls = d.ChatCtl
 		c.Files.UploadDir = d.UploadDir
 		c.Files.RecordSeconds = d.RecordSec

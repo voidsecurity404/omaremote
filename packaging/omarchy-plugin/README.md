@@ -34,7 +34,7 @@ The widget only controls the **Omaremote service** (`omaremote`, a Go program ru
    ```
 
 2. Install the service from a [release](https://github.com/voidsecurity404/omaremote/releases), following [the guide](https://github.com/voidsecurity404/omaremote#from-a-release-recommended). Its `install.sh` sees the widget you added and leaves it alone.
-3. Click the Omaremote icon, enter the bot token and your Telegram ID (ask @userinfobot), pick the language and press **Save**. Then open your bot in Telegram and press **Start**.
+3. Click the Omaremote icon, enter the bot token and your Telegram ID (ask @userinfobot), pick the language and press **Save**. Then open your bot in Telegram and press **Start**. The control panel asks you to create a PIN first (you can also set it here, in the bar panel); until a PIN exists, nothing on the computer can be controlled.
 
 Update the widget with `omarchy plugin update sar1k.omaremote`.
 

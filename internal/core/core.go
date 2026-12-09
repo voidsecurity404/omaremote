@@ -90,6 +90,10 @@ type Host interface {
 	// Notifier returns the Telegram side for pushing messages to the admin,
 	// or nil while the bot is not running.
 	Notifier() Notifier
+	// FactorsChanged is called after the PIN or Face ID changed, or every
+	// session was revoked: the chat has to be unlocked again, and its command
+	// menu follows whether chat controls can be used (they need a PIN).
+	FactorsChanged()
 	// SecurityEvent reports a failed authentication attempt.
 	SecurityEvent(source, detail string)
 	// Lang is the language the admin picked: ru or en.

@@ -19,7 +19,7 @@
   "down.start": "Start the service",
 
   "warning.not_configured": "Enter the bot token and your Telegram ID below.",
-  "warning.cloudflared_missing": "cloudflared is not installed, so the Mini App has no public link. Install it (or, as a fallback, turn on chat buttons: omaremote set chat_controls true).",
+  "warning.cloudflared_missing": "cloudflared is not installed, so the Mini App has no public link. Install it (or, as a fallback, turn on chat buttons, which need a PIN: omaremote set chat_controls true).",
   "warning.installCloudflared": "Install cloudflared",
   "warning.no_second_factor": "No PIN yet: anyone who gets into your Telegram can control this computer. Set a PIN below.",
 

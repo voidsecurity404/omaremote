@@ -519,7 +519,7 @@ func (a *App) HandleControl(ctx context.Context, cmd string, raw json.RawMessage
 		k := a.terms.KillAll()
 		a.jobs.StopAll()
 		a.auditLog.Add(audit.Entry{Source: audit.SourcePanel, Action: "sessions.revoke_all", Detail: fmt.Sprintf("%d sessions, %d terminals", n, k), OK: true})
-		a.Changed()
+		a.FactorsChanged()
 		return map[string]int{"sessions": n, "terminals": k}, nil
 	case "pin_set":
 		var args struct {
@@ -539,12 +539,12 @@ func (a *App) HandleControl(ctx context.Context, cmd string, raw json.RawMessage
 		if n := a.Notifier(); n != nil {
 			go n.SendText(i18n.T(a.Lang(), "alert.pin_changed", "panel"))
 		}
-		a.Changed()
+		a.FactorsChanged()
 		return a.Status(), nil
 	case "pin_clear":
 		err := a.store.UpdateSecrets(func(s *config.Secrets) error { s.PinHash = ""; return nil })
 		a.auditLog.Add(audit.Entry{Source: audit.SourcePanel, Action: "pin.clear", OK: err == nil})
-		a.Changed()
+		a.FactorsChanged()
 		return a.Status(), err
 	case "biometric_reset":
 		err := a.store.UpdateSecrets(func(s *config.Secrets) error { s.BiometricHash = ""; return nil })
@@ -614,6 +614,7 @@ func (a *App) setAdmin(id int64) (any, error) {
 		a.sessions.RevokeAll()
 		a.terms.KillAll()
 		_ = a.store.UpdateSecrets(func(s *config.Secrets) error { s.BiometricHash = ""; return nil })
+		a.FactorsChanged()
 	}
 	a.restartIfEnabled()
 	return a.Status(), nil
@@ -636,6 +637,8 @@ func (a *App) restartIfEnabled() {
 
 func (a *App) setOption(args setArgs) (any, error) {
 	var restartWeb bool
+	// Read before Update, which holds the store's lock.
+	pinSet := a.store.Secrets().PinHash != ""
 	_, err := a.store.Update(func(c *config.Config) error {
 		var b bool
 		var s string
@@ -659,6 +662,10 @@ func (a *App) setOption(args setArgs) (any, error) {
 		case "chat_shell":
 			c.Security.AllowShellInChat = b
 		case "chat_controls":
+			// The chat can only be unlocked with a PIN (not Face ID).
+			if b && !c.Security.ChatControls && !pinSet {
+				return i18n.Err("err.chat_needs_pin")
+			}
 			c.Security.ChatControls = b
 		case "alerts_online":
 			c.Alerts.Online = b
@@ -708,6 +715,18 @@ func (a *App) setOption(args setArgs) (any, error) {
 	}
 	a.applyConfig()
 	return a.Status(), nil
+}
+
+// FactorsChanged locks the chat again and refreshes the bot's command menu.
+func (a *App) FactorsChanged() {
+	a.mu.Lock()
+	b := a.bot
+	a.mu.Unlock()
+	if b != nil {
+		b.Lock()
+		b.RefreshMenu()
+	}
+	a.Changed()
 }
 
 // applyConfig pushes settings that live in running components.

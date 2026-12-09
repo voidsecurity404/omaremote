@@ -10,7 +10,7 @@
 #   make plugin-repo PLUGIN_REPO=../omaremote-omarchy-plugin
 #                   write the bar widget as a standalone Omarchy plugin repo
 
-VERSION ?= $(shell git describe --tags --dirty 2>/dev/null || echo 0.1.0)
+VERSION ?= $(shell git describe --tags --dirty 2>/dev/null || echo 0.1.1)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X omaremote/internal/version.Version=$(VERSION) -X omaremote/internal/version.Commit=$(COMMIT)
 
