@@ -46,7 +46,7 @@ If the service was installed first, its own copy of the widget is already in pla
 omarchy plugin remove sar1k.omaremote
 ```
 
-That removes only the widget. To remove the service as well, run `scripts/uninstall.sh` from the release folder; your settings stay in `~/.config/omaremote` until you delete that folder.
+That removes only the widget. To remove the service as well, run `~/.local/share/omaremote/uninstall.sh`; your settings stay in `~/.config/omaremote` until you delete that folder.
 
 ## What it runs
 

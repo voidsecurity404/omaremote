@@ -45,18 +45,26 @@ sudo pacman -S cloudflared
 
 ### From a release (recommended)
 
+Paste this into a terminal (bash, zsh or fish). It stops at the first failure: the installer runs only after the archive for your machine has downloaded and matched its SHA-256 sum in the release's `SHA256SUMS`.
+
 ```bash
-ver=v0.1.1
-arch=$(uname -m)          # x86_64 or aarch64
+bash -euo pipefail -c '
+ver=v0.1.2
+file=omaremote-$ver-linux-$(uname -m).tar.gz
 base=https://github.com/voidsecurity404/omaremote/releases/download/$ver
-curl -LO "$base/omaremote-$ver-linux-$arch.tar.gz" -LO "$base/SHA256SUMS"
-sha256sum --check --ignore-missing SHA256SUMS
-tar xzf "omaremote-$ver-linux-$arch.tar.gz"
-cd "omaremote-$ver-linux-$arch"
+tmp=$(mktemp -d)
+trap "rm -rf $tmp" EXIT
+cd "$tmp"
+curl -fsSLO "$base/$file"
+curl -fsSLO "$base/SHA256SUMS"
+grep -- " $file\$" SHA256SUMS | sha256sum --check --strict -
+tar xzf "$file"
+cd "${file%.tar.gz}"
 scripts/install.sh bin/omaremote
+'
 ```
 
-This installs `~/.local/bin/omaremote`, starts the `omaremote` systemd user service and puts the widget on the bar.
+This installs `~/.local/bin/omaremote`, starts the `omaremote` systemd user service, puts the widget on the bar and keeps the uninstaller in `~/.local/share/omaremote/`. Archives are built for x86_64 and aarch64.
 
 ### With the widget from the Omarchy plugin marketplace
 
@@ -141,12 +149,12 @@ Settings: `~/.config/omaremote/config.json`. Activity log: `~/.local/state/omare
 
 ## Uninstall
 
-From the release folder or the source tree:
-
 ```bash
-scripts/uninstall.sh                                   # service, binary and bar widget
+~/.local/share/omaremote/uninstall.sh                  # service, binary and bar widget
 rm -rf ~/.config/omaremote ~/.local/state/omaremote    # also forget the token, PIN and log
 ```
+
+(`scripts/uninstall.sh` in the source tree does the same.)
 
 ## Development
 

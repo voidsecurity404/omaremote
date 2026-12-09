@@ -17,4 +17,7 @@ else
   rm -rf "$PLUGIN_DIR"
 fi
 rm -rf "$HOME/.local/share/doc/omaremote"
+# This script's own installed copy (install.sh puts it there).
+rm -f "$HOME/.local/share/omaremote/uninstall.sh"
+rmdir "$HOME/.local/share/omaremote" 2>/dev/null || true
 echo "Omaremote removed. Settings kept in ${XDG_CONFIG_HOME:-$HOME/.config}/omaremote"

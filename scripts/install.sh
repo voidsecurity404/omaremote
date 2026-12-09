@@ -17,6 +17,7 @@ BIN_DIR="$HOME/.local/bin"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 PLUGIN_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/sar1k.omaremote"
 DOC_DIR="$HOME/.local/share/doc/omaremote"
+DATA_DIR="$HOME/.local/share/omaremote"
 
 say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
@@ -51,6 +52,8 @@ mv -f "$BIN_DIR/omaremote.new" "$BIN_DIR/omaremote"
 say "Installing the systemd user service"
 install -Dm644 "$ROOT/packaging/systemd/omaremote.service" "$UNIT_DIR/omaremote.service"
 install -Dm644 "$ROOT/README.md" "$DOC_DIR/README.md"
+# The release folder may be temporary: keep the uninstaller.
+install -Dm755 "$ROOT/scripts/uninstall.sh" "$DATA_DIR/uninstall.sh"
 systemctl --user daemon-reload
 systemctl --user enable omaremote.service >/dev/null
 systemctl --user restart omaremote.service
