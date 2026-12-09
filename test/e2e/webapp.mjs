@@ -172,6 +172,65 @@ async function unlock(code = '2580') {
   await waitFor(appReady, 'panel after unlock', 10000)
 }
 const tab = name => click(name, '.tabbtn')
+
+// The WebApp's catalogs, read from its source: every key, and each
+// language's own strings (to switch the UI by its labels).
+const i18nSrc = fs.readFileSync(new URL('../../webapp/src/i18n.ts', import.meta.url), 'utf8')
+const dicts = {}
+{
+  let cur = null
+  for (const line of i18nSrc.split('\n')) {
+    const m = line.match(/^const (en|uz|ru): Dict = \{/)
+    if (m) { cur = dicts[m[1]] = {}; continue }
+    if (cur && line.startsWith('}')) { cur = null; continue }
+    const kv = cur && line.match(/^\s*'?([\w.]+)'?:\s*'((?:[^'\\]|\\.)*)',?\s*$/)
+    if (kv) cur[kv[1]] = kv[2].replace(/\\'/g, "'")
+  }
+}
+// Visible text of the page, without user data (terminal output, file names,
+// log details, input values), checked for untranslated text: a catalog key
+// shown as is, or, in English and Russian, Uzbek words left behind.
+async function untranslated(lang) {
+  const text = await evaluate(`(() => {
+    const c = document.querySelector('#app, body').cloneNode(true)
+    c.querySelectorAll('.xterm, .term, .file-list, .log, .mono, input, textarea, .toasts').forEach(e => e.remove())
+    return c.innerText })()`)
+  // Only dotted keys: one-word keys ("on", "delete") are ordinary words.
+  const keys = Object.keys(dicts.en).filter(k => k.includes('.') && new RegExp('(^|[^\\w.])' + k.replace(/\./g, '\\.') + '($|[^\\w.])').test(text))
+  const uzbek = lang === 'uz' ? [] : (text.replace(/O‘zbekcha/g, '').match(/\S*[OoGg]‘\S*/g) ?? [])
+  return [...keys.map(k => 'key ' + k), ...uzbek.map(w => 'uzbek "' + w + '"')]
+}
+// Opens every tab and every page under More, and collects what is untranslated.
+async function sweepPages(lang) {
+  const d = dicts[lang]
+  const problems = []
+  const tabs = await evaluate(`document.querySelectorAll('.tabbtn').length`)
+  for (let i = 0; i < tabs; i++) {
+    await clickAt(`document.querySelectorAll('.tabbtn')[${i}]`, `tab #${i}`)
+    await sleep(700)
+    for (const p of await untranslated(lang)) problems.push(`tab ${i}: ${p}`)
+  }
+  await tab(d['tab.more'])
+  const rows = await evaluate(`[...document.querySelectorAll('.row-click')].map(e => e.textContent.trim())`)
+  for (let i = 0; i < rows.length; i++) {
+    await tab(d['tab.more'])
+    await clickAt(`document.querySelectorAll('.row-click')[${i}]`, `more #${i}`)
+    await waitFor(`!!document.querySelector('.back')`, `page ${rows[i]}`)
+    await sleep(900)
+    for (const p of await untranslated(lang)) problems.push(`${rows[i]}: ${p}`)
+    await evaluate('window.__back && window.__back()')
+  }
+  return problems
+}
+async function switchLanguage(fromLang, label, toLang) {
+  await tab(dicts[fromLang]['tab.more'])
+  await click(dicts[fromLang]['page.settings'], '.row-click')
+  await click(label, '.segmented button')
+  await waitFor(`document.querySelector('.save-bar.show') !== null`, 'save bar')
+  await click(dicts[fromLang]['save'], '.save-bar button')
+  await waitFor(hasText(dicts[toLang]['tab.home'], '.tabbar'), `${toLang} UI`, 10000)
+  await evaluate('window.__back && window.__back()')
+}
 async function openMore(page) {
   await tab('Yana')
   await click(page, '.row-click')
@@ -376,16 +435,30 @@ await step('power popup cancelled does nothing', async () => {
   if (await evaluate(hasText('Bajarildi', '.toasts'))) throw new Error('action ran without confirmation')
 })
 
-await step('settings: switch to Russian and back', async () => {
+await step('Uzbek: every page fully translated', async () => {
+  const problems = await sweepPages('uz')
+  if (problems.length) throw new Error(problems.slice(0, 8).join('; '))
+})
+
+await step('English: switch, every page fully translated', async () => {
+  await switchLanguage('uz', 'English', 'en')
+  const problems = await sweepPages('en')
+  await shot('home-en')
+  if (problems.length) throw new Error(problems.slice(0, 8).join('; '))
+})
+
+await step('Russian: switch, every page fully translated', async () => {
+  await switchLanguage('en', 'Русский', 'ru')
+  const problems = await sweepPages('ru')
+  await shot('home-ru')
+  if (problems.length) throw new Error(problems.slice(0, 8).join('; '))
+})
+
+await step('Auto follows the Telegram language (uz here), lock screen too', async () => {
+  await switchLanguage('ru', dicts.ru['set.lang_auto'], 'uz')
   await openMore('Sozlamalar')
-  await click('Русский', '.segmented button')
-  await waitFor(`document.querySelector('.save-bar.show') !== null`, 'save bar')
-  await click('Saqlash', '.save-bar button')
-  await waitFor(hasText('Главная', '.tabbar'), 'Russian UI', 10000)
-  await shot('settings-ru')
-  await click('O\'zbekcha', '.segmented button')
-  await click('Сохранить', '.save-bar button')
-  await waitFor(hasText('Asosiy', '.tabbar'), 'Uzbek UI', 10000)
+  await waitFor(hasText('Hozir: O‘zbekcha', '.page'), 'auto hint names the language')
+  await shot('settings-auto')
 })
 
 await step('screen: live view streams frames, then stops', async () => {

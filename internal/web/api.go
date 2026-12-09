@@ -66,7 +66,7 @@ func (s *Server) handleProcesses(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleKill(w http.ResponseWriter, r *http.Request) {
 	pid, err := strconv.Atoi(r.PathValue("pid"))
 	if err != nil {
-		fail(w, errors.New("invalid pid"))
+		s.fail(w, i18n.Err("err.invalid_pid"))
 		return
 	}
 	var req struct {
@@ -76,7 +76,7 @@ func (s *Server) handleKill(w http.ResponseWriter, r *http.Request) {
 	err = sysinfo.Kill(pid, req.Force)
 	s.audit("kill", fmt.Sprintf("%d force=%v", pid, req.Force), err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -101,11 +101,11 @@ func (s *Server) handleScreenshot(w http.ResponseWriter, r *http.Request) {
 	data, err := screen.Capture(r.Context(), t, o)
 	s.audit("screenshot", t.Output, err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	if s.host.Config().Privacy.NotifyLocalCapture {
-		desktop.Notify("Omaremote", i18n.T(s.host.Config().Language, "local.screenshot"), false)
+		desktop.Notify("Omaremote", s.t("local.screenshot"), false)
 	}
 	ct := "image/jpeg"
 	if !o.JPEG {
@@ -119,7 +119,7 @@ func (s *Server) handleScreenshot(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleScreenshotTelegram(w http.ResponseWriter, r *http.Request) {
 	n := s.host.Notifier()
 	if n == nil {
-		fail(w, errors.New("bot is not running"))
+		s.fail(w, i18n.Err("err.bot_down"))
 		return
 	}
 	t, _ := captureOpts(r.URL.Query())
@@ -133,7 +133,7 @@ func (s *Server) handleScreenshotTelegram(w http.ResponseWriter, r *http.Request
 	}
 	s.audit("screenshot.telegram", t.Output, err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -153,16 +153,16 @@ func (s *Server) handlePower(w http.ResponseWriter, r *http.Request) {
 		Delay  int    `json:"delay_seconds"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	if !power.Valid(req.Action) {
-		fail(w, errors.New("unknown action"))
+		s.fail(w, errors.New("unknown action"))
 		return
 	}
 	if power.Destructive(req.Action) || req.Action == power.Suspend || req.Action == power.Hibernate {
 		if !s.elevated(session(r)) {
-			writeErr(w, http.StatusForbidden, "elevation_required", "confirm with Face ID / fingerprint or PIN")
+			writeErr(w, http.StatusForbidden, "elevation_required", s.t("err.confirm"))
 			return
 		}
 	}
@@ -170,10 +170,10 @@ func (s *Server) handlePower(w http.ResponseWriter, r *http.Request) {
 		p, err := s.host.Power().Schedule(req.Action, time.Duration(req.Delay)*time.Second)
 		s.audit("power.schedule", fmt.Sprintf("%s in %ds", req.Action, req.Delay), err)
 		if err != nil {
-			fail(w, err)
+			s.fail(w, err)
 			return
 		}
-		lang := s.host.Config().Language
+		lang := s.host.Lang()
 		desktop.Notify("Omaremote", i18n.T(lang, "local.power_scheduled", i18n.T(lang, "power."+req.Action), p.At.Format("15:04")), true)
 		writeJSON(w, http.StatusOK, p)
 		return
@@ -194,7 +194,7 @@ func (s *Server) handlePowerCancel(w http.ResponseWriter, r *http.Request) {
 	ok := s.host.Power().Cancel()
 	s.audit("power.cancel", "", nil)
 	if ok {
-		desktop.Notify("Omaremote", i18n.T(s.host.Config().Language, "local.power_cancelled"), false)
+		desktop.Notify("Omaremote", s.t("local.power_cancelled"), false)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"cancelled": ok})
 }
@@ -205,7 +205,7 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request) {
 		Cwd     string `json:"cwd"`
 	}
 	if err := readJSON(r, &req); err != nil || strings.TrimSpace(req.Command) == "" {
-		fail(w, errors.New("command is required"))
+		s.fail(w, i18n.Err("err.command_required"))
 		return
 	}
 	cfg := s.host.Config()
@@ -247,11 +247,11 @@ func (s *Server) handleTerminalCreate(w http.ResponseWriter, r *http.Request) {
 	sess, err := s.host.Terminals().Create(req.Cols, req.Rows)
 	s.audit("terminal.create", "", err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	if s.host.Config().Privacy.NotifyLocalSessions {
-		desktop.Notify("Omaremote", i18n.T(s.host.Config().Language, "local.session"), true)
+		desktop.Notify("Omaremote", s.t("local.session"), true)
 	}
 	writeJSON(w, http.StatusOK, sess.Info())
 }
@@ -266,7 +266,7 @@ func (s *Server) handleClipboardGet(w http.ResponseWriter, r *http.Request) {
 	c, err := clipboard.Get(r.Context())
 	s.audit("clipboard.get", "", err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	resp := map[string]any{"empty": c.Empty, "mime_type": c.MimeType, "text": c.Text}
@@ -281,13 +281,13 @@ func (s *Server) handleClipboardSet(w http.ResponseWriter, r *http.Request) {
 		Text string `json:"text"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	err := clipboard.SetText(r.Context(), req.Text)
 	s.audit("clipboard.set", "", err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -311,7 +311,7 @@ func (s *Server) handleMediaAction(w http.ResponseWriter, r *http.Request) {
 		Bus    string `json:"bus"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	ctx := r.Context()
@@ -330,7 +330,7 @@ func (s *Server) handleMediaAction(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit("media."+req.Action, strconv.Itoa(req.Value), err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	s.handleMedia(w, r)
@@ -340,7 +340,7 @@ func (s *Server) handleWindows(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	cs, err := hypr.Clients(ctx)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	ws, _ := hypr.Workspaces(ctx)
@@ -360,7 +360,7 @@ func (s *Server) handleWindowAction(w http.ResponseWriter, r *http.Request) {
 		Workspace int    `json:"workspace"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	ctx := r.Context()
@@ -372,7 +372,7 @@ func (s *Server) handleWindowAction(w http.ResponseWriter, r *http.Request) {
 		err = hypr.CloseWindow(ctx, req.Address)
 	case "kill":
 		if !s.elevated(session(r)) {
-			writeErr(w, http.StatusForbidden, "elevation_required", "confirm first")
+			writeErr(w, http.StatusForbidden, "elevation_required", s.t("err.confirm"))
 			return
 		}
 		err = hypr.KillWindow(ctx, req.Address)
@@ -383,7 +383,7 @@ func (s *Server) handleWindowAction(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit("window."+req.Action, req.Address, err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	time.Sleep(150 * time.Millisecond)
@@ -395,13 +395,13 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 		Command string `json:"command"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	err := hypr.Exec(r.Context(), req.Command)
 	s.audit("launch", req.Command, err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -413,11 +413,11 @@ func (s *Server) handleNotify(w http.ResponseWriter, r *http.Request) {
 		Body  string `json:"body"`
 	}
 	if err := readJSON(r, &req); err != nil || strings.TrimSpace(req.Body) == "" {
-		fail(w, errors.New("message is required"))
+		s.fail(w, i18n.Err("err.message_required"))
 		return
 	}
 	if req.Title == "" {
-		req.Title = i18n.T(s.host.Config().Language, "notify.title")
+		req.Title = s.t("notify.title")
 	}
 	desktop.Notify(trim(req.Title, 120), trim(req.Body, 2000), false)
 	s.audit("notify", trim(req.Body, 80), nil)
@@ -436,18 +436,18 @@ func (s *Server) handleOpen(w http.ResponseWriter, r *http.Request) {
 		URL string `json:"url"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	u, err := url.Parse(strings.TrimSpace(req.URL))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		fail(w, errors.New("only http(s) links can be opened"))
+		s.fail(w, i18n.Err("err.http_only"))
 		return
 	}
 	err = desktop.Start("xdg-open", u.String())
 	s.audit("open", u.String(), err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -464,7 +464,7 @@ func (s *Server) handleOmarchyAction(w http.ResponseWriter, r *http.Request) {
 		On     bool   `json:"on"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	ctx := r.Context()
@@ -483,7 +483,7 @@ func (s *Server) handleOmarchyAction(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit("omarchy."+req.Action, req.Name, err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	s.handleOmarchy(w, r)
@@ -496,17 +496,17 @@ func (s *Server) handleMacros(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMacrosSave(w http.ResponseWriter, r *http.Request) {
 	var list []config.Macro
 	if err := readJSON(r, &list); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	if len(list) > 64 {
-		fail(w, errors.New("at most 64 macros"))
+		s.fail(w, i18n.Err("err.macros_limit", 64))
 		return
 	}
 	_, err := s.host.Store().Update(func(c *config.Config) error { c.Macros = list; return nil })
 	s.audit("macros.save", strconv.Itoa(len(list)), err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, s.host.Config().Macros)
@@ -524,7 +524,7 @@ func (s *Server) handleMacroRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeErr(w, http.StatusNotFound, "not_found", "macro not found")
+	writeErr(w, http.StatusNotFound, "not_found", s.t("err.macro_not_found"))
 }
 
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
@@ -537,7 +537,8 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 
 // settingsDTO is what the WebApp may read and change.
 type settingsDTO struct {
-	Language   string               `json:"language"`
+	Language   string               `json:"language"`        // auto, uz, ru or en
+	LangUsed   string               `json:"language_active"` // what auto resolves to (read only)
 	Alerts     config.AlertsConfig  `json:"alerts"`
 	Privacy    config.PrivacyConfig `json:"privacy"`
 	Timeout    int                  `json:"shell_timeout"`
@@ -552,7 +553,7 @@ type settingsDTO struct {
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	c := s.host.Config()
 	writeJSON(w, http.StatusOK, settingsDTO{
-		Language: c.Language, Alerts: c.Alerts, Privacy: c.Privacy, Timeout: c.Shell.TimeoutSeconds,
+		Language: c.Language, LangUsed: i18n.Resolve(c.Language, c.TelegramLanguage), Alerts: c.Alerts, Privacy: c.Privacy, Timeout: c.Shell.TimeoutSeconds,
 		ChatShell: c.Security.AllowShellInChat, ChatCtl: c.Security.ChatControls, UploadDir: c.Files.UploadDir, RecordSec: c.Files.RecordSeconds,
 		ShowHidden: c.Files.ShowHidden, Elevation: c.Security.ElevationMinutes,
 	})
@@ -560,17 +561,17 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	if !s.elevated(session(r)) {
-		writeErr(w, http.StatusForbidden, "elevation_required", "confirm with Face ID / fingerprint or PIN")
+		writeErr(w, http.StatusForbidden, "elevation_required", s.t("err.confirm"))
 		return
 	}
 	var d settingsDTO
 	if err := readJSON(r, &d); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	_, err := s.host.Store().Update(func(c *config.Config) error {
-		if !i18n.Supported(d.Language) {
-			return errors.New("unsupported language")
+		if d.Language != i18n.Auto && !i18n.Supported(d.Language) {
+			return i18n.Err("err.bad_language")
 		}
 		c.Language = d.Language
 		c.Alerts = d.Alerts
@@ -586,7 +587,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	})
 	s.audit("settings.save", "", err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	s.host.SettingsChanged()
@@ -597,11 +598,11 @@ func (s *Server) handleCamera(w http.ResponseWriter, r *http.Request) {
 	data, err := screen.CameraPhoto(r.Context(), s.host.Config().Files.CameraDevice)
 	s.audit("camera", "", err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	if s.host.Config().Privacy.NotifyLocalCapture {
-		desktop.Notify("Omaremote", i18n.T(s.host.Config().Language, "local.camera"), false)
+		desktop.Notify("Omaremote", s.t("local.camera"), false)
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	_, _ = w.Write(data)
@@ -615,22 +616,22 @@ func (s *Server) handleRecord(w http.ResponseWriter, r *http.Request) {
 		Audio   bool   `json:"audio"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	n := s.host.Notifier()
 	if n == nil {
-		fail(w, errors.New("bot is not running"))
+		s.fail(w, i18n.Err("err.bot_down"))
 		return
 	}
 	if s.host.Recorder().Busy() {
-		fail(w, errors.New("a recording is already running"))
+		s.fail(w, i18n.Err("err.recording_running"))
 		return
 	}
 	if req.Seconds < 1 || req.Seconds > 300 {
 		req.Seconds = s.host.Config().Files.RecordSeconds
 	}
-	lang := s.host.Config().Language
+	lang := s.host.Lang()
 	if s.host.Config().Privacy.NotifyLocalCapture {
 		desktop.Notify("Omaremote", i18n.T(lang, "local.recording", req.Seconds), false)
 	}

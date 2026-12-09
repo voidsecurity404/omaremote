@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"omaremote/internal/files"
+	"omaremote/internal/i18n"
 )
 
 func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
@@ -17,7 +18,7 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	hidden := q.Get("hidden") == "1" || (q.Get("hidden") == "" && s.host.Config().Files.ShowHidden)
 	l, err := files.List(q.Get("path"), hidden)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	if l.Entries == nil {
@@ -32,17 +33,17 @@ func (s *Server) handleFileLink(w http.ResponseWriter, r *http.Request) {
 		Path string `json:"path"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	p, err := files.Clean(req.Path)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	st, err := os.Stat(p)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	name := filepath.Base(p)
@@ -56,7 +57,7 @@ func (s *Server) handleFileLink(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDownloadLink(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.links.take(r.PathValue("token"))
 	if !ok {
-		writeErr(w, http.StatusNotFound, "expired", "this download link has expired")
+		writeErr(w, http.StatusNotFound, "expired", s.t("err.link_expired"))
 		return
 	}
 	st, err := os.Stat(p)
@@ -92,7 +93,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, limit+(1<<20))
 	mr, err := r.MultipartReader()
 	if err != nil {
-		fail(w, errors.New("expected a multipart upload"))
+		s.fail(w, errors.New("expected a multipart upload"))
 		return
 	}
 	var saved []string
@@ -109,13 +110,13 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		part.Close()
 		s.audit("upload", path, err)
 		if err != nil {
-			fail(w, err)
+			s.fail(w, err)
 			return
 		}
 		saved = append(saved, path)
 	}
 	if len(saved) == 0 {
-		fail(w, errors.New("no file received"))
+		s.fail(w, i18n.Err("err.no_file"))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"saved": saved})
@@ -126,13 +127,13 @@ func (s *Server) handleMkdir(w http.ResponseWriter, r *http.Request) {
 		Path string `json:"path"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	err := files.Mkdir(req.Path)
 	s.audit("files.mkdir", req.Path, err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -144,13 +145,13 @@ func (s *Server) handleRename(w http.ResponseWriter, r *http.Request) {
 		To   string `json:"to"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	err := files.Rename(req.From, req.To)
 	s.audit("files.rename", req.From+" → "+req.To, err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -161,13 +162,13 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		Path string `json:"path"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	err := files.Trash(req.Path)
 	s.audit("files.delete", req.Path, err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -178,22 +179,22 @@ func (s *Server) handleFileTelegram(w http.ResponseWriter, r *http.Request) {
 		Path string `json:"path"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	n := s.host.Notifier()
 	if n == nil {
-		fail(w, errors.New("bot is not running"))
+		s.fail(w, i18n.Err("err.bot_down"))
 		return
 	}
 	p, err := files.Clean(req.Path)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	st, err := os.Stat(p)
 	if err == nil && st.IsDir() {
-		err = errors.New("folders can be downloaded as zip from the file manager")
+		err = i18n.Err("err.folder_download")
 	}
 	if err == nil {
 		caption := "📄 <code>" + strings.ReplaceAll(strings.ReplaceAll(p, "<", "&lt;"), ">", "&gt;") + "</code>"
@@ -201,7 +202,7 @@ func (s *Server) handleFileTelegram(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit("files.telegram", p, err)
 	if err != nil {
-		fail(w, fmt.Errorf("%v", err))
+		s.fail(w, fmt.Errorf("%v", err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

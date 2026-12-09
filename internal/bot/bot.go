@@ -74,7 +74,7 @@ func New(host core.Host, token, apiBase string, adminID int64, log *slog.Logger)
 // Client exposes the API client (for the self-test).
 func (b *Bot) Client() *tg.Client { return b.c }
 
-func (b *Bot) lang() string { return b.host.Config().Language }
+func (b *Bot) lang() string { return b.host.Lang() }
 
 func (b *Bot) t(key string, args ...any) string { return i18n.T(b.lang(), key, args...) }
 
@@ -259,6 +259,7 @@ func (b *Bot) handle(ctx context.Context, u tg.Update) {
 			b.stranger(m.From, m.Chat, m.Text)
 			return
 		}
+		b.host.SeenLanguage(m.From.Language)
 		b.onMessage(ctx, m)
 	case u.CallbackQuery != nil:
 		q := u.CallbackQuery
@@ -271,6 +272,7 @@ func (b *Bot) handle(ctx context.Context, u tg.Update) {
 			b.stranger(&q.From, chat, "callback:"+q.Data)
 			return
 		}
+		b.host.SeenLanguage(q.From.Language)
 		b.onCallback(ctx, q)
 	}
 }
@@ -489,5 +491,5 @@ func (b *Bot) audit(action, detail string, err error) {
 }
 
 func (b *Bot) fail(ctx context.Context, err error) {
-	b.reply(ctx, "⚠️ "+esc(err.Error()))
+	b.reply(ctx, "⚠️ "+esc(i18n.Message(b.lang(), err)))
 }

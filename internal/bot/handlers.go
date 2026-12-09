@@ -1221,9 +1221,13 @@ func (b *Bot) settings(ctx context.Context, editID int) {
 	cfg := b.host.Config()
 	sec := b.host.Store().Secrets()
 	a := cfg.Alerts
-	text := b.t("settings.title", strings.ToUpper(cfg.Language), onOff(sec.PinHash != ""), onOff(sec.BiometricHash != ""))
+	lang := strings.ToUpper(b.lang())
+	if cfg.Language == i18n.Auto {
+		lang = b.t("lang.auto") + " · " + lang
+	}
+	text := b.t("settings.title", lang, onOff(sec.PinHash != ""), onOff(sec.BiometricHash != ""))
 	rows := [][]tg.InlineButton{
-		row(btn("🇺🇿 O‘zbek", "lang:uz"), btn("🇷🇺 Русский", "lang:ru"), btn("🇬🇧 English", "lang:en")),
+		row(btn(b.t("lang.auto"), "lang:auto"), btn("🇺🇿 O‘zbek", "lang:uz"), btn("🇷🇺 Русский", "lang:ru"), btn("🇬🇧 English", "lang:en")),
 		row(btn(onOff(a.Online)+" "+b.t("set.online"), "al:online"), btn(onOff(a.Power)+" "+b.t("set.power"), "al:power")),
 		row(btn(onOff(a.Battery)+" "+b.t("set.battery"), "al:battery"), btn(onOff(a.Temperature)+" "+b.t("set.temp"), "al:temp")),
 		row(btn(onOff(a.Disk)+" "+b.t("set.disk"), "al:disk"), btn(onOff(a.Unauthorized)+" "+b.t("set.stranger"), "al:stranger")),
@@ -1268,8 +1272,8 @@ func (b *Bot) toggleSetting(ctx context.Context, key string, msgID int) {
 
 func (b *Bot) setLanguage(ctx context.Context, lang string, msgID int) {
 	lang = strings.ToLower(strings.TrimSpace(lang))
-	if !i18n.Supported(lang) {
-		b.reply(ctx, "uz | ru | en")
+	if lang != i18n.Auto && !i18n.Supported(lang) {
+		b.reply(ctx, "auto | uz | ru | en")
 		return
 	}
 	_, err := b.host.Store().Update(func(c *config.Config) error { c.Language = lang; return nil })
@@ -1425,11 +1429,11 @@ func (b *Bot) onCallback(ctx context.Context, q *tg.CallbackQuery) {
 		case strings.HasPrefix(arg, "f:"):
 			err := hypr.FocusWindow(ctx, strings.TrimPrefix(arg, "f:"))
 			b.audit("window.focus", "", err)
-			ack(errText(err, b.t("toast.done")))
+			ack(b.errText(err, b.t("toast.done")))
 		case strings.HasPrefix(arg, "c:"):
 			err := hypr.CloseWindow(ctx, strings.TrimPrefix(arg, "c:"))
 			b.audit("window.close", "", err)
-			ack(errText(err, b.t("toast.done")))
+			ack(b.errText(err, b.t("toast.done")))
 			time.Sleep(400 * time.Millisecond)
 			b.windows(ctx, msgID)
 		}
@@ -1437,7 +1441,7 @@ func (b *Bot) onCallback(ctx context.Context, q *tg.CallbackQuery) {
 		n, _ := strconv.Atoi(arg)
 		err := hypr.SwitchWorkspace(ctx, n)
 		b.audit("workspace", arg, err)
-		ack(errText(err, b.t("toast.done")))
+		ack(b.errText(err, b.t("toast.done")))
 	case "md":
 		var err error
 		switch arg {
@@ -1458,7 +1462,7 @@ func (b *Bot) onCallback(ctx context.Context, q *tg.CallbackQuery) {
 		case "b-":
 			err = media.SetBrightness(ctx, media.GetBrightness(ctx).Percent-10)
 		}
-		ack(errText(err, ""))
+		ack(b.errText(err, ""))
 		time.Sleep(250 * time.Millisecond)
 		b.mediaMenu(ctx, msgID)
 	case "om":
@@ -1488,9 +1492,9 @@ func (b *Bot) onCallback(ctx context.Context, q *tg.CallbackQuery) {
 	}
 }
 
-func errText(err error, ok string) string {
+func (b *Bot) errText(err error, ok string) string {
 	if err != nil {
-		return "⚠️ " + trimTo(err.Error(), 180)
+		return "⚠️ " + trimTo(i18n.Message(b.lang(), err), 180)
 	}
 	return ok
 }

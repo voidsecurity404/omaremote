@@ -38,6 +38,10 @@ ShellRoot {
         w.run("pin-clear", ["pin", "clear"])
       },
       until: function() { return w.queue.length === 0 && w.busyAction === "" && st().pin_set === false && st().autostart === true && !w.noticeError && w.notice.length > 0 } },
+    { name: "language: Russian, then back to auto", act: function() { w.run("language", ["set", "language", "ru"]) },
+      until: function() { return st().language === "ru" && st().language_active === "ru" && w.languageSetting() === "ru" && !w.noticeError } },
+    { name: "language auto resolves to a supported one", act: function() { w.run("language", ["set", "language", "auto"]) },
+      until: function() { return st().language === "auto" && ["uz", "ru", "en"].indexOf(st().language_active) >= 0 && w.languageSetting() === "auto" && !w.noticeError } },
     { name: "daemon stops: widget shows it is down", act: function() {
         Quickshell.execDetached(["kill", Quickshell.env("OMAREMOTE_TEST_DAEMON_PID")])
       },

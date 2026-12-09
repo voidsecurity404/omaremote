@@ -29,6 +29,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"omaremote/internal/i18n"
 )
 
 // WebAppUser is the user object inside initData.
@@ -323,11 +325,11 @@ func HashPIN(pin string) (string, error) {
 // ValidPIN enforces 4–12 digits.
 func ValidPIN(pin string) error {
 	if len(pin) < 4 || len(pin) > 12 {
-		return errors.New("PIN must be 4 to 12 digits")
+		return i18n.Err("err.pin_length")
 	}
 	for _, r := range pin {
 		if r < '0' || r > '9' {
-			return errors.New("PIN must contain digits only")
+			return i18n.Err("err.pin_digits")
 		}
 	}
 	return nil

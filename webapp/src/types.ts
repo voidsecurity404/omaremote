@@ -64,7 +64,10 @@ export interface WindowsState { clients: Client[]; workspaces: Workspace[]; moni
 export interface OmarchyState { available: boolean; theme: string; themes: string[] | null; nightlight: boolean; stay_awake: boolean; silenced: boolean; power_profile: string; power_profiles: string[] | null }
 
 export interface Settings {
+  /** auto, uz, ru or en */
   language: string
+  /** What auto resolves to (read only). */
+  language_active: string
   alerts: { online: boolean; power: boolean; battery: boolean; battery_threshold: number; temperature: boolean; temperature_threshold: number; disk: boolean; disk_threshold: number; unauthorized: boolean; forward_notifications: boolean }
   privacy: { notify_local_sessions: boolean; notify_local_capture: boolean }
   shell_timeout: number

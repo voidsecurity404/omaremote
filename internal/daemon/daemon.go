@@ -218,7 +218,7 @@ func (a *App) startBot() {
 			a.Changed()
 			if first && a.store.Get().Alerts.Online {
 				host, _ := os.Hostname()
-				go b.SendText(i18n.T(a.store.Get().Language, "alert.online", host, version.Version))
+				go b.SendText(i18n.T(a.Lang(), "alert.online", host, version.Version))
 			}
 		})
 		if err != nil {
@@ -362,7 +362,7 @@ func (a *App) SecurityEvent(source, detail string) {
 	a.secAlerts[key] = time.Now()
 	a.mu.Unlock()
 	if n := a.Notifier(); n != nil {
-		go n.SendText(i18n.T(cfg.Language, "alert.security", source, htmlEsc(detail)))
+		go n.SendText(i18n.T(a.Lang(), "alert.security", source, htmlEsc(detail)))
 	}
 }
 
@@ -414,7 +414,7 @@ func (a *App) Status() core.Status {
 	a.mu.Lock()
 	st := core.Status{
 		Version: version.String(), StartedAt: a.started, Enabled: a.enabled,
-		AdminID: cfg.AdminID, TokenMasked: config.MaskToken(sec.BotToken), Language: cfg.Language,
+		AdminID: cfg.AdminID, TokenMasked: config.MaskToken(sec.BotToken), Language: cfg.Language, LanguageUsed: i18n.Resolve(cfg.Language, cfg.TelegramLanguage),
 		Autostart: cfg.Autostart, BotState: a.botState, BotUsername: a.botUser, BotError: a.botErr,
 		LiveScreens: a.live, DiskEncrypted: a.encrypted,
 	}
@@ -537,7 +537,7 @@ func (a *App) HandleControl(ctx context.Context, cmd string, raw json.RawMessage
 		}
 		a.auditLog.Add(audit.Entry{Source: audit.SourcePanel, Action: "pin.set", OK: true})
 		if n := a.Notifier(); n != nil {
-			go n.SendText(i18n.T(a.store.Get().Language, "alert.pin_changed", "panel"))
+			go n.SendText(i18n.T(a.Lang(), "alert.pin_changed", "panel"))
 		}
 		a.Changed()
 		return a.Status(), nil
@@ -665,8 +665,8 @@ func (a *App) setOption(args setArgs) (any, error) {
 		case "alerts_unauthorized":
 			c.Alerts.Unauthorized = b
 		case "language":
-			if !i18n.Supported(s) {
-				return errors.New("language must be uz, ru or en")
+			if s != i18n.Auto && !i18n.Supported(s) {
+				return errors.New("language must be auto, uz, ru or en")
 			}
 			c.Language = s
 		case "tunnel_provider":
@@ -727,6 +727,29 @@ func (a *App) applyConfig() {
 // SettingsChanged implements core.Host.
 func (a *App) SettingsChanged() { a.applyConfig() }
 
+// Lang implements core.Host.
+func (a *App) Lang() string {
+	cfg := a.store.Get()
+	return i18n.Resolve(cfg.Language, cfg.TelegramLanguage)
+}
+
+// SeenLanguage implements core.Host. A change that switches the auto
+// language re-applies the settings, so the bot's menu follows at once.
+func (a *App) SeenLanguage(code string) {
+	code = strings.ToLower(strings.TrimSpace(code))
+	if !config.ValidLanguageTag(code) || a.store.Get().TelegramLanguage == code {
+		return
+	}
+	before := a.Lang()
+	if _, err := a.store.Update(func(c *config.Config) error { c.TelegramLanguage = code; return nil }); err != nil {
+		a.log.Warn("saving the Telegram language failed", "err", err)
+		return
+	}
+	if a.Lang() != before {
+		a.applyConfig()
+	}
+}
+
 func (a *App) selfTest(ctx context.Context) (any, error) {
 	cfg := a.store.Get()
 	sec := a.store.Secrets()
@@ -741,7 +764,7 @@ func (a *App) selfTest(ctx context.Context) (any, error) {
 		return nil, err
 	}
 	host, _ := os.Hostname()
-	_, err = c.SendMessage(cctx, cfg.AdminID, "✅ <b>Omaremote</b> → <b>"+htmlEsc(host)+"</b>\n"+htmlEsc(i18n.T(cfg.Language, "done")), tg.SendOpts{})
+	_, err = c.SendMessage(cctx, cfg.AdminID, "✅ <b>Omaremote</b> → <b>"+htmlEsc(host)+"</b>\n"+htmlEsc(i18n.T(a.Lang(), "done")), tg.SendOpts{})
 	if err != nil {
 		var ae *tg.APIError
 		if errors.As(err, &ae) && (ae.Code == 400 || ae.Code == 403) {

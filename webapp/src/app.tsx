@@ -15,7 +15,7 @@ import { AboutRows, LogPage, SettingsPage } from './pages/Settings'
 import { ExecPage, NotifyPage, PowerPage, ProcessesPage } from './pages/System'
 import { TerminalPage } from './pages/Terminal'
 import { meStore, useStore } from './state'
-import { haptic, setBack, tg } from './telegram'
+import { haptic, setBack } from './telegram'
 
 export type Tab = 'home' | 'screen' | 'terminal' | 'files' | 'more'
 export type SubPage = 'power' | 'processes' | 'exec' | 'media' | 'windows' | 'omarchy' | 'macros' | 'notify' | 'log' | 'security' | 'settings'
@@ -110,8 +110,6 @@ export function App() {
   }
 
   useEffect(() => {
-    const code = tg?.initDataUnsafe?.user?.language_code
-    if (code) setLang(code.slice(0, 2))
     void login()
   }, [])
 

@@ -24,6 +24,7 @@ import (
 	"omaremote/internal/audit"
 	"omaremote/internal/auth"
 	"omaremote/internal/core"
+	"omaremote/internal/i18n"
 )
 
 //go:embed all:dist
@@ -257,14 +258,14 @@ func (s *Server) authed(h http.HandlerFunc, level access) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sess, ok := s.host.Sessions().Get(bearer(r))
 		if !ok {
-			writeErr(w, http.StatusUnauthorized, "unauthorized", "session expired")
+			writeErr(w, http.StatusUnauthorized, "unauthorized", s.t("err.session_expired"))
 			return
 		}
 		if level >= accessUnlocked && !s.gate(w, sess) {
 			return
 		}
 		if level == accessElevated && !s.elevated(sess) {
-			writeErr(w, http.StatusForbidden, "elevation_required", "confirm with Face ID / fingerprint or PIN")
+			writeErr(w, http.StatusForbidden, "elevation_required", s.t("err.confirm"))
 			return
 		}
 		ctx := context.WithValue(r.Context(), sessionKey, sess)
@@ -278,10 +279,10 @@ func (s *Server) authed(h http.HandlerFunc, level access) http.Handler {
 func (s *Server) gate(w http.ResponseWriter, sess auth.Session) bool {
 	switch {
 	case !core.NeedsSecondFactor(s.host.Store().Secrets()):
-		writeErr(w, http.StatusForbidden, "setup_required", "create a PIN first")
+		writeErr(w, http.StatusForbidden, "setup_required", s.t("err.setup_required"))
 		return false
 	case !sess.Unlocked:
-		writeErr(w, http.StatusForbidden, "locked", "unlock with Face ID / fingerprint or PIN")
+		writeErr(w, http.StatusForbidden, "locked", s.t("err.locked"))
 		return false
 	}
 	return true
@@ -317,9 +318,14 @@ func writeErr(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, map[string]string{"error": code, "message": msg})
 }
 
-func fail(w http.ResponseWriter, err error) {
-	writeErr(w, http.StatusBadRequest, "failed", err.Error())
+// fail answers 400 with err's message, in the admin's language when it is
+// one the panel shows (i18n.Error); other errors stay as they are.
+func (s *Server) fail(w http.ResponseWriter, err error) {
+	writeErr(w, http.StatusBadRequest, "failed", i18n.Message(s.host.Lang(), err))
 }
+
+// t translates key into the admin's language.
+func (s *Server) t(key string, args ...any) string { return i18n.T(s.host.Lang(), key, args...) }
 
 func readJSON(r *http.Request, v any) error {
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))

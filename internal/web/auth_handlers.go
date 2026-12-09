@@ -10,7 +10,6 @@ import (
 	"omaremote/internal/auth"
 	"omaremote/internal/config"
 	"omaremote/internal/core"
-	"omaremote/internal/i18n"
 	"omaremote/internal/version"
 )
 
@@ -36,7 +35,7 @@ func (s *Server) me(sess auth.Session) meResponse {
 	cfg := s.host.Config()
 	host, _ := os.Hostname()
 	r := meResponse{
-		Hostname: host, Version: version.String(), Language: cfg.Language,
+		Hostname: host, Version: version.String(), Language: s.host.Lang(),
 		PinSet: sec.PinHash != "", BiometricSet: sec.BiometricHash != "",
 		SecondFactor: core.NeedsSecondFactor(sec), SetupRequired: !core.NeedsSecondFactor(sec),
 		Unlocked: sess.Unlocked && core.NeedsSecondFactor(sec), Elevated: s.elevated(sess),
@@ -52,14 +51,14 @@ func (s *Server) me(sess auth.Session) meResponse {
 func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	if locked, until := s.authLim.Locked(ip); locked {
-		writeErr(w, http.StatusTooManyRequests, "locked", "too many failed attempts, try after "+until.Format("15:04"))
+		writeErr(w, http.StatusTooManyRequests, "locked", s.t("err.too_many", until.Format("15:04")))
 		return
 	}
 	var req struct {
 		InitData string `json:"init_data"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	cfg := s.host.Config()
@@ -87,6 +86,7 @@ func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.authLim.Reset(ip)
+	s.host.SeenLanguage(user.LanguageCode)
 	sess := s.host.Sessions().Create(user.ID, r.UserAgent(), ip)
 	s.audit("auth", ip, nil)
 	s.host.Changed()
@@ -109,7 +109,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) lockedOut(w http.ResponseWriter) bool {
 	if locked, until := s.host.PINLimiter().Locked("webapp"); locked {
-		writeErr(w, http.StatusTooManyRequests, "locked", "too many wrong attempts, locked until "+until.Format("15:04"))
+		writeErr(w, http.StatusTooManyRequests, "locked", s.t("err.too_many", until.Format("15:04")))
 		return true
 	}
 	return false
@@ -122,7 +122,11 @@ func (s *Server) failedFactor(w http.ResponseWriter, what string) {
 	} else {
 		s.host.SecurityEvent("webapp", "wrong "+what)
 	}
-	writeErr(w, http.StatusForbidden, "wrong_"+what, "wrong "+what)
+	msg := s.t("err.wrong_pin")
+	if what == "biometric" {
+		msg = s.t("err.wrong_biometric")
+	}
+	writeErr(w, http.StatusForbidden, "wrong_"+what, msg)
 }
 
 // handleElevate checks a biometric secret or the PIN.
@@ -135,7 +139,7 @@ func (s *Server) handleElevate(w http.ResponseWriter, r *http.Request) {
 		Biometric string `json:"biometric"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	sec := s.host.Store().Secrets()
@@ -169,20 +173,20 @@ func (s *Server) handleBiometricRegister(w http.ResponseWriter, r *http.Request)
 	sec := s.host.Store().Secrets()
 	sess := session(r)
 	if core.NeedsSecondFactor(sec) && !sess.Elevated(time.Now()) {
-		writeErr(w, http.StatusForbidden, "elevation_required", "confirm with your current Face ID / fingerprint or PIN first")
+		writeErr(w, http.StatusForbidden, "elevation_required", s.t("err.confirm_current"))
 		return
 	}
 	secret, hash := auth.NewBiometricSecret()
 	err := s.host.Store().UpdateSecrets(func(x *config.Secrets) error { x.BiometricHash = hash; return nil })
 	s.audit("biometric.register", "", err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	mins := s.host.Config().Security.ElevationMinutes
 	s.host.Sessions().Elevate(sess.Token, time.Duration(mins)*time.Minute)
 	if n := s.host.Notifier(); n != nil {
-		go n.SendText(i18n.T(s.host.Config().Language, "alert.biometric"))
+		go n.SendText(s.t("alert.biometric"))
 	}
 	s.host.Changed()
 	writeJSON(w, http.StatusOK, map[string]string{"secret": secret})
@@ -192,7 +196,7 @@ func (s *Server) handleBiometricRegister(w http.ResponseWriter, r *http.Request)
 // open to whoever gets into the Telegram account.
 func (s *Server) lastFactor(w http.ResponseWriter, other string) bool {
 	if other == "" {
-		writeErr(w, http.StatusConflict, "last_factor", "this is the only lock; turn on another one first")
+		writeErr(w, http.StatusConflict, "last_factor", s.t("err.last_factor"))
 		return true
 	}
 	return false
@@ -205,7 +209,7 @@ func (s *Server) handleBiometricDelete(w http.ResponseWriter, r *http.Request) {
 	err := s.host.Store().UpdateSecrets(func(x *config.Secrets) error { x.BiometricHash = ""; return nil })
 	s.audit("biometric.delete", "", err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	s.host.Changed()
@@ -217,27 +221,27 @@ func (s *Server) handlePinSet(w http.ResponseWriter, r *http.Request) {
 		PIN string `json:"pin"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	sec := s.host.Store().Secrets()
 	if sess := session(r); core.NeedsSecondFactor(sec) && !sess.Elevated(time.Now()) {
-		writeErr(w, http.StatusForbidden, "elevation_required", "confirm with your current Face ID / fingerprint or PIN first")
+		writeErr(w, http.StatusForbidden, "elevation_required", s.t("err.confirm_current"))
 		return
 	}
 	hash, err := auth.HashPIN(req.PIN)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	err = s.host.Store().UpdateSecrets(func(x *config.Secrets) error { x.PinHash = hash; return nil })
 	s.audit("pin.set", "", err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	if n := s.host.Notifier(); n != nil {
-		go n.SendText(i18n.T(s.host.Config().Language, "alert.pin_changed", "WebApp"))
+		go n.SendText(s.t("alert.pin_changed", "WebApp"))
 	}
 	sess := session(r)
 	mins := s.host.Config().Security.ElevationMinutes
@@ -254,7 +258,7 @@ func (s *Server) handlePinDelete(w http.ResponseWriter, r *http.Request) {
 	err := s.host.Store().UpdateSecrets(func(x *config.Secrets) error { x.PinHash = ""; return nil })
 	s.audit("pin.delete", "", err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	s.host.Changed()

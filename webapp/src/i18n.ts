@@ -26,6 +26,11 @@ const en: Dict = {
   'auth.connecting': 'Connecting securely…',
   'auth.failed': 'Could not sign in',
   'auth.open_in_tg': 'Open this panel from your Omaremote bot in Telegram.',
+  'auth.expired': 'The login link is too old. Close the panel and open it again from the bot.',
+  'auth.not_admin': 'This Telegram account is not allowed to control this computer.',
+  'auth.invalid': 'Telegram’s signature did not check out. Open the panel from the bot again.',
+  'err.network': 'No connection to the computer. Check the internet and try again.',
+  'err.server': 'The computer did not answer (error {1}). Try again in a minute.',
   back: 'Back',
   'bio.reason': 'Confirm it is you to control the computer',
   cancel: 'Cancel',
@@ -256,6 +261,9 @@ const en: Dict = {
   'panic.done': 'Remote access stopped',
 
   'set.language': 'Language',
+  'set.lang_auto': 'Auto',
+  'set.lang_auto_hint': 'Follows your Telegram language. Now: {1}',
+  'sys.kernel': 'Kernel',
   'set.alerts': 'Alerts in Telegram',
   'set.a_online': 'Computer came online',
   'set.a_online_hint': 'When the computer starts or wakes up',
@@ -318,6 +326,11 @@ const uz: Dict = {
   'auth.connecting': 'Xavfsiz ulanmoqda…',
   'auth.failed': 'Kirib bo‘lmadi',
   'auth.open_in_tg': 'Bu panelni Telegram’dagi Omaremote botingiz orqali oching.',
+  'auth.expired': 'Kirish havolasi eskirgan. Panelni yopib, botdan qayta oching.',
+  'auth.not_admin': 'Bu Telegram akkauntiga ushbu kompyuterni boshqarishga ruxsat yo‘q.',
+  'auth.invalid': 'Telegram imzosi tasdiqlanmadi. Panelni botdan qayta oching.',
+  'err.network': 'Kompyuter bilan aloqa yo‘q. Internetni tekshirib, qayta urinib ko‘ring.',
+  'err.server': 'Kompyuter javob bermadi (xato {1}). Bir daqiqadan keyin qayta urinib ko‘ring.',
   back: 'Orqaga',
   'bio.reason': 'Kompyuterni boshqarish uchun shaxsingizni tasdiqlang',
   cancel: 'Bekor qilish',
@@ -548,6 +561,9 @@ const uz: Dict = {
   'panic.done': 'Masofaviy kirish to‘xtatildi',
 
   'set.language': 'Til',
+  'set.lang_auto': 'Avto',
+  'set.lang_auto_hint': 'Telegram tilingizga moslashadi. Hozir: {1}',
+  'sys.kernel': 'Yadro',
   'set.alerts': 'Telegram’dagi ogohlantirishlar',
   'set.a_online': 'Kompyuter onlayn bo‘ldi',
   'set.a_online_hint': 'Kompyuter yoqilganda yoki uyg‘onganda',
@@ -610,6 +626,11 @@ const ru: Dict = {
   'auth.connecting': 'Безопасное подключение…',
   'auth.failed': 'Не удалось войти',
   'auth.open_in_tg': 'Откройте эту панель из вашего бота Omaremote в Telegram.',
+  'auth.expired': 'Ссылка для входа устарела. Закройте панель и откройте её снова из бота.',
+  'auth.not_admin': 'Этому аккаунту Telegram нельзя управлять этим компьютером.',
+  'auth.invalid': 'Подпись Telegram не прошла проверку. Откройте панель из бота заново.',
+  'err.network': 'Нет связи с компьютером. Проверьте интернет и повторите.',
+  'err.server': 'Компьютер не ответил (ошибка {1}). Повторите через минуту.',
   back: 'Назад',
   'bio.reason': 'Подтвердите, что это вы, чтобы управлять компьютером',
   cancel: 'Отмена',
@@ -840,6 +861,9 @@ const ru: Dict = {
   'panic.done': 'Удалённый доступ остановлен',
 
   'set.language': 'Язык',
+  'set.lang_auto': 'Авто',
+  'set.lang_auto_hint': 'Следует языку Telegram. Сейчас: {1}',
+  'sys.kernel': 'Ядро',
   'set.alerts': 'Уведомления в Telegram',
   'set.a_online': 'Компьютер в сети',
   'set.a_online_hint': 'Когда компьютер включается или просыпается',
@@ -880,10 +904,34 @@ const ru: Dict = {
 
 export const dictionaries: Record<string, Dict> = { en, uz, ru }
 
-const langStore = store<string>('uz')
+const LANG_KEY = 'omaremote.lang'
+
+/** Before the server answers: the language last used here, else Telegram's. */
+function initialLang(): string {
+  try {
+    const cached = localStorage.getItem(LANG_KEY)
+    if (cached && dictionaries[cached]) return cached
+  } catch {
+    // storage blocked
+  }
+  const code = (window as { Telegram?: { WebApp?: { initDataUnsafe?: { user?: { language_code?: string } } } } })
+    .Telegram?.WebApp?.initDataUnsafe?.user?.language_code?.toLowerCase().split(/[-_]/)[0]
+  return code && dictionaries[code] ? code : 'en'
+}
+
+const langStore = store<string>(initialLang())
+document.documentElement.lang = langStore.get()
+
+/** Native names, for the language picker. */
+export const languageNames: Record<string, string> = { uz: 'O‘zbekcha', ru: 'Русский', en: 'English' }
 
 export function setLang(lang: string) {
   const l = dictionaries[lang] ? lang : 'en'
+  try {
+    localStorage.setItem(LANG_KEY, l)
+  } catch {
+    // storage blocked
+  }
   if (langStore.get() !== l) {
     langStore.set(l)
     document.documentElement.lang = l

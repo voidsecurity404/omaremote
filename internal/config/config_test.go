@@ -29,7 +29,7 @@ func TestDefaultIsValid(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Fatalf("default config invalid: %v", err)
 	}
-	if c.Language != "uz" {
+	if c.Language != "auto" {
 		t.Errorf("default language %q", c.Language)
 	}
 }
@@ -61,11 +61,15 @@ func TestNormalizeClamps(t *testing.T) {
 	c.Security.ElevationMinutes = 0
 	c.Shell.TimeoutSeconds = -1
 	c.Language = "klingon"
+	c.TelegramLanguage = "<b>ru</b>"
 	c.Normalize()
+	if c.TelegramLanguage != "" {
+		t.Errorf("junk Telegram language kept: %q", c.TelegramLanguage)
+	}
 	if c.Security.ElevationMinutes <= 0 || c.Shell.TimeoutSeconds <= 0 {
 		t.Errorf("not clamped: %+v %+v", c.Security, c.Shell)
 	}
-	if c.Language != "uz" && c.Language != "en" {
+	if c.Language != "auto" {
 		t.Errorf("language %q", c.Language)
 	}
 }

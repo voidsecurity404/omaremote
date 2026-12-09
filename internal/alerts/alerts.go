@@ -40,7 +40,7 @@ func New(host core.Host, log *slog.Logger) *Watcher {
 }
 
 func (w *Watcher) t(key string, args ...any) string {
-	return i18n.T(w.host.Config().Language, key, args...)
+	return i18n.T(w.host.Lang(), key, args...)
 }
 
 func (w *Watcher) send(text string) {

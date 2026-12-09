@@ -141,7 +141,7 @@ export function Dashboard({ nav }: { nav: Nav }) {
               {info.disks?.filter(d => d !== rootDisk).map(d => (
                 <div class="stat"><span class="stat-k">🗄 {d.mount}</span><span class="stat-v">{bytes(d.used)} / {bytes(d.total)} ({Math.round(d.percent)}%)</span></div>
               ))}
-              <div class="stat"><span class="stat-k">🐧 Kernel</span><span class="stat-v mono">{info.kernel}</span></div>
+              <div class="stat"><span class="stat-k">🐧 {t('sys.kernel')}</span><span class="stat-v mono">{info.kernel}</span></div>
             </div>
           </Card>
         </>

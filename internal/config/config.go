@@ -30,18 +30,21 @@ const (
 
 // Config is the user-editable settings file.
 type Config struct {
-	AdminID     int64          `json:"admin_id"`
-	Language    string         `json:"language"`
-	Autostart   bool           `json:"autostart"`
-	DeviceName  string         `json:"device_name,omitempty"`
-	TelegramAPI string         `json:"telegram_api,omitempty"`
-	Tunnel      TunnelConfig   `json:"tunnel"`
-	Security    SecurityConfig `json:"security"`
-	Alerts      AlertsConfig   `json:"alerts"`
-	Shell       ShellConfig    `json:"shell"`
-	Files       FilesConfig    `json:"files"`
-	Privacy     PrivacyConfig  `json:"privacy"`
-	Macros      []Macro        `json:"macros"`
+	AdminID  int64  `json:"admin_id"`
+	Language string `json:"language"` // auto | uz | ru | en
+	// TelegramLanguage is the language of the admin's Telegram app, as last
+	// seen by the bot or the WebApp; the auto language follows it.
+	TelegramLanguage string         `json:"telegram_language,omitempty"`
+	Autostart        bool           `json:"autostart"`
+	DeviceName       string         `json:"device_name,omitempty"`
+	TelegramAPI      string         `json:"telegram_api,omitempty"`
+	Tunnel           TunnelConfig   `json:"tunnel"`
+	Security         SecurityConfig `json:"security"`
+	Alerts           AlertsConfig   `json:"alerts"`
+	Shell            ShellConfig    `json:"shell"`
+	Files            FilesConfig    `json:"files"`
+	Privacy          PrivacyConfig  `json:"privacy"`
+	Macros           []Macro        `json:"macros"`
 }
 
 // TunnelConfig decides how the WebApp is reached from the internet.
@@ -122,7 +125,7 @@ type Secrets struct {
 // Default returns the settings a fresh installation starts with.
 func Default() Config {
 	return Config{
-		Language:  "uz",
+		Language:  "auto",
 		Autostart: true,
 		Tunnel: TunnelConfig{
 			Provider:   TunnelCloudflared,
@@ -171,9 +174,14 @@ func Default() Config {
 var (
 	macroIDRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 	tokenRe    = regexp.MustCompile(`^[0-9]{5,16}:[A-Za-z0-9_-]{30,64}$`)
-	languages  = map[string]bool{"uz": true, "ru": true, "en": true}
+	languages  = map[string]bool{"auto": true, "uz": true, "ru": true, "en": true}
+	langTagRe  = regexp.MustCompile(`^[a-z]{2,3}(-[a-z0-9]{1,8})?$`)
 	errInvalid = errors.New("invalid configuration")
 )
+
+// ValidLanguageTag reports whether s looks like a Telegram language_code
+// ("ru", "en", "pt-br").
+func ValidLanguageTag(s string) bool { return langTagRe.MatchString(s) }
 
 // ValidToken reports whether s has the shape of a Telegram bot token.
 func ValidToken(s string) bool { return tokenRe.MatchString(s) }
@@ -183,6 +191,9 @@ func (c *Config) Normalize() {
 	d := Default()
 	if !languages[c.Language] {
 		c.Language = d.Language
+	}
+	if !ValidLanguageTag(c.TelegramLanguage) {
+		c.TelegramLanguage = ""
 	}
 	switch c.Tunnel.Provider {
 	case TunnelCloudflared, TunnelManual, TunnelNone:

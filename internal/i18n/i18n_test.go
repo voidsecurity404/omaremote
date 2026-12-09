@@ -1,6 +1,8 @@
 package i18n
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -69,7 +71,7 @@ func TestBalancedHTML(t *testing.T) {
 // Every literal key used by the Go code must exist in the catalog.
 func TestKeysUsedInCode(t *testing.T) {
 	root := filepath.Join("..")
-	callRe := regexp.MustCompile(`(?:\bb\.t|\bi18n\.T\([^,()]+,|\bT\(lang,)\s*\(?\s*"([a-z_]+\.[a-z_.]+|[a-z_]+)"`)
+	callRe := regexp.MustCompile(`(?:\bb\.t|\bs\.t|\bi18n\.Err|\bi18n\.T\([^,()]+,|\bT\(lang,)\s*\(?\s*"([a-z_]+\.[a-z_.]+|[a-z_]+)"`)
 	known := set(Keys("en"))
 	var missing []string
 	matched := 0
@@ -116,4 +118,49 @@ func set(keys []string) map[string]bool {
 		m[k] = true
 	}
 	return m
+}
+
+func TestMatchAndResolve(t *testing.T) {
+	for in, want := range map[string]string{
+		"ru": "ru", "ru-RU": "ru", "uz_UZ.UTF-8": "uz", "en-GB": "en", "EN": "en",
+		"de": "", "": "", "C.UTF-8": "", "uzb": "",
+	} {
+		if got := Match(in); got != want {
+			t.Errorf("Match(%q) = %q, want %q", in, got, want)
+		}
+	}
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LC_MESSAGES", "")
+	t.Setenv("LANG", "ru_RU.UTF-8")
+	cases := []struct{ setting, telegram, want string }{
+		{"uz", "en", "uz"}, // an explicit choice wins
+		{"en", "ru", "en"}, //
+		{Auto, "en", "en"}, // auto follows Telegram
+		{Auto, "uz-UZ", "uz"},
+		{Auto, "", "ru"},   // not heard from Telegram yet: the computer's language
+		{Auto, "de", "ru"}, // no catalog for Telegram's: the computer's
+		{"", "", "ru"},
+	}
+	for _, c := range cases {
+		if got := Resolve(c.setting, c.telegram); got != c.want {
+			t.Errorf("Resolve(%q, %q) = %q, want %q", c.setting, c.telegram, got, c.want)
+		}
+	}
+	t.Setenv("LANG", "C.UTF-8")
+	if got := Resolve(Auto, ""); got != "en" {
+		t.Errorf("Resolve(auto) without any language = %q, want en", got)
+	}
+}
+
+func TestError(t *testing.T) {
+	err := fmt.Errorf("upload: %w", Err("err.file_large", 50))
+	if got := Message("ru", err); !strings.Contains(got, "50") || Match("ru") != "ru" || got == err.Error() {
+		t.Fatalf("Message(ru) = %q", got)
+	}
+	if got := Err("err.file_large", 50).Error(); got != T("en", "err.file_large", 50) {
+		t.Fatalf("Error() = %q, want English", got)
+	}
+	if got := Message("uz", errors.New("disk full")); got != "disk full" {
+		t.Fatalf("plain error = %q", got)
+	}
 }

@@ -72,6 +72,10 @@
   "power.logout": "Chiqish",
 
   "footer.autostart": "Kompyuter bilan birga yoqilsin",
+  "footer.language": "Bot va Mini App tili",
+  "footer.languageAuto": "Avto",
+  "footer.languageAutoHint": "Telegram tilingizga moslashadi, hozir: %1",
+  "notice.language": "Til o‘zgartirildi",
   "footer.panic": "Favqulodda to‘xtatish",
   "footer.panicNow": "Hozir to‘xtatish",
   "footer.panicHelp": "Barcha masofaviy seanslarni tugatadi, botni o‘chiradi va ekranni qulflaydi.",

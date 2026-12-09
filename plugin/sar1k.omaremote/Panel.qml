@@ -140,6 +140,15 @@ Panel {
 
   property var queue: []
 
+  function languageSetting() {
+    var l = root.remote ? Model.clean(root.remote.language, 8) : ""
+    return ["auto", "uz", "ru", "en"].indexOf(l) >= 0 ? l : "auto"
+  }
+
+  function languageName(code) {
+    return ({ uz: "O‘zbekcha", ru: "Русский", en: "English" })[code] || Model.clean(code, 8)
+  }
+
   function run(action, args, input) {
     var q = queue.slice()
     q.push({ action: action, args: args, input: input || "" })
@@ -725,6 +734,39 @@ Panel {
 
           // ---- footer ----
           PanelSeparator { foreground: root.foreground; visible: root.daemonUp }
+          // The language the bot and the Mini App speak (this panel follows
+          // Omarchy's own language).
+          Column {
+            visible: root.daemonUp
+            width: parent.width
+            spacing: Style.space(6)
+
+            PlainLabel { width: parent.width; text: strings.t("footer.language") }
+            ButtonGroup {
+              id: languageGroup
+              options: [
+                { value: "auto", label: strings.t("footer.languageAuto") },
+                { value: "uz", label: "O‘zbekcha" },
+                { value: "ru", label: "Русский" },
+                { value: "en", label: "English" }
+              ]
+              value: root.languageSetting()
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              focusable: false
+              enabled: root.busyAction !== "language"
+              onChanged: function(v) {
+                if (v !== root.languageSetting()) root.run("language", ["set", "language", v])
+              }
+            }
+            PlainHint {
+              visible: text !== ""
+              width: parent.width
+              text: root.languageSetting() === "auto" && root.remote && root.remote.language_active
+                ? strings.t("footer.languageAutoHint").arg(root.languageName(root.remote.language_active))
+                : ""
+            }
+          }
           RowLayout {
             visible: root.daemonUp
             width: parent.width

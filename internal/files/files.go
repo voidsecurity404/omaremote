@@ -17,6 +17,7 @@ import (
 
 	"omaremote/internal/config"
 	"omaremote/internal/desktop"
+	"omaremote/internal/i18n"
 )
 
 // Entry is a directory listing row.
@@ -49,7 +50,7 @@ func Clean(p string) (string, error) {
 		p = "~"
 	}
 	if strings.ContainsRune(p, 0) {
-		return "", errors.New("invalid path")
+		return "", i18n.Err("err.invalid_path")
 	}
 	p = config.ExpandHome(p)
 	if !filepath.IsAbs(p) {
@@ -128,7 +129,7 @@ func Rename(from, to string) error {
 		return err
 	}
 	if _, err := os.Lstat(to); err == nil {
-		return fmt.Errorf("%s already exists", filepath.Base(to))
+		return i18n.Err("err.exists", filepath.Base(to))
 	}
 	return os.Rename(from, to)
 }
@@ -142,7 +143,7 @@ func Trash(p string) error {
 	}
 	home, _ := os.UserHomeDir()
 	if p == "/" || p == home {
-		return errors.New("refusing to delete this folder")
+		return i18n.Err("err.protected_folder")
 	}
 	if desktop.Has("gio") {
 		if _, err := desktop.Output(context.Background(), 30*time.Second, "gio", "trash", "--", p); err == nil {
@@ -182,12 +183,12 @@ func SaveUpload(dir, name string, r io.Reader, limit int64) (string, error) {
 		}
 	}
 	if f == nil {
-		return "", errors.New("could not find a free file name")
+		return "", i18n.Err("err.no_free_name")
 	}
 	n, err := io.Copy(f, io.LimitReader(r, limit+1))
 	cerr := f.Close()
 	if err == nil && n > limit {
-		err = fmt.Errorf("file is larger than %d MB", limit>>20)
+		err = i18n.Err("err.file_large", limit>>20)
 	}
 	if err == nil {
 		err = cerr
@@ -253,7 +254,7 @@ func WriteZip(w io.Writer, dir string, maxBytes int64) error {
 		}
 		total += info.Size()
 		if total > maxBytes {
-			return fmt.Errorf("folder is larger than %d MB", maxBytes>>20)
+			return i18n.Err("err.folder_large", maxBytes>>20)
 		}
 		hdr, _ := zip.FileInfoHeader(info)
 		hdr.Name = rel

@@ -336,6 +336,7 @@ func TestBotEndToEnd(t *testing.T) {
 	})
 
 	t.Run("webapp", func(t *testing.T) { testWeb(t, e) })
+	t.Run("auto language follows Telegram", func(t *testing.T) { testAutoLanguage(t, e) })
 	t.Run("control socket", func(t *testing.T) {
 		c, err := control.Dial()
 		if err != nil {
@@ -576,5 +577,105 @@ func testWeb(t *testing.T, e *env) {
 	}
 	if code, _, _ := do("GET", "/api/system", tok, nil); code != http.StatusUnauthorized {
 		t.Fatalf("revoked token still works (%d)", code)
+	}
+}
+
+// testAutoLanguage: with language "auto" the bot and the WebApp speak the
+// admin's Telegram language (the computer's until Telegram tells), and an
+// explicit choice wins over both.
+func testAutoLanguage(t *testing.T, e *env) {
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LC_MESSAGES", "")
+	t.Setenv("LANG", "uz_UZ.UTF-8")
+	setLang := func(lang string) {
+		t.Helper()
+		if _, err := e.app.Store().Update(func(c *config.Config) error { c.Language = lang; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		e.app.SettingsChanged()
+	}
+	if _, err := e.app.Store().Update(func(c *config.Config) error { c.Security.ChatControls = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	setLang(i18n.Auto)
+	t.Cleanup(func() {
+		_, _ = e.app.Store().Update(func(c *config.Config) error { c.Language = "en"; c.TelegramLanguage = ""; return nil })
+	})
+	if got := e.app.Lang(); got != "uz" {
+		t.Fatalf("auto before Telegram spoke = %q, want the computer's (uz)", got)
+	}
+
+	// A message from the admin's Russian Telegram switches everything to Russian.
+	mark := e.fake.LastSeq()
+	e.fake.Push(map[string]any{"message": map[string]any{
+		"message_id": 77, "date": time.Now().Unix(),
+		"from": map[string]any{"id": admin, "first_name": "Admin", "language_code": "ru"},
+		"chat": map[string]any{"id": admin, "type": "private"},
+		"text": "/start",
+	}})
+	e.sent(admin, "удалённое управление", 5*time.Second)
+	if got := e.app.Store().Get().TelegramLanguage; got != "ru" {
+		t.Fatalf("Telegram language saved = %q", got)
+	}
+	ruMenu := i18n.T("ru", "menu.button")
+	if _, ok := e.fake.WaitFor(mark, 5*time.Second, func(c faketg.Call) bool {
+		return c.Method == "setChatMenuButton" && strings.Contains(fmt.Sprint(c.Params["menu_button"]), ruMenu)
+	}); !ok {
+		t.Fatal("menu button was not renamed in Russian")
+	}
+	if st := e.app.Status(); st.Language != "auto" || st.LanguageUsed != "ru" {
+		t.Fatalf("status language = %q / %q", st.Language, st.LanguageUsed)
+	}
+
+	// The WebApp: an English Telegram login switches to English; errors follow.
+	hc := &http.Client{Timeout: 10 * time.Second}
+	call := func(method, path, token string, body any) (int, map[string]any) {
+		t.Helper()
+		var rd io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rd = bytes.NewReader(b)
+		}
+		req, _ := http.NewRequest(method, e.base+path, rd)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		res, err := hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var m map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&m)
+		return res.StatusCode, m
+	}
+	login := func(lang string) string {
+		t.Helper()
+		data := auth.SignInitData(testToken, map[string]string{
+			"auth_date": strconv.FormatInt(time.Now().Unix(), 10),
+			"user":      fmt.Sprintf(`{"id":%d,"first_name":"T","language_code":%q}`, admin, lang),
+		})
+		code, me := call("POST", "/api/auth", "", map[string]string{"init_data": data})
+		if code != 200 {
+			t.Fatalf("login = %d %v", code, me)
+		}
+		if want := i18n.Resolve(e.app.Store().Get().Language, lang); me["language"] != want {
+			t.Fatalf("me.language = %v, want %s", me["language"], want)
+		}
+		return fmt.Sprint(me["token"])
+	}
+	tok := login("en")
+	if _, m := call("GET", "/api/system", tok, nil); m["message"] != i18n.T("en", "err.locked") {
+		t.Fatalf("locked message in English = %v", m["message"])
+	}
+	// An explicit language wins over Telegram's.
+	setLang("ru")
+	tok = login("en")
+	if _, m := call("GET", "/api/system", tok, nil); m["message"] != i18n.T("ru", "err.locked") {
+		t.Fatalf("locked message in Russian = %v", m["message"])
+	}
+	code, m := call("POST", "/api/elevate", tok, map[string]string{"pin": "0000"})
+	if code < 400 || m["message"] != i18n.T("ru", "err.wrong_pin") {
+		t.Fatalf("wrong PIN in Russian = %d %v", code, m)
 	}
 }

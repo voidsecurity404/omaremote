@@ -72,6 +72,10 @@
   "power.logout": "Log out",
 
   "footer.autostart": "Start with the computer",
+  "footer.language": "Bot and Mini App language",
+  "footer.languageAuto": "Auto",
+  "footer.languageAutoHint": "Follows your Telegram language, now %1",
+  "notice.language": "Language changed",
   "footer.panic": "Emergency stop",
   "footer.panicNow": "Stop now",
   "footer.panicHelp": "Ends every remote session, turns the bot off and locks the screen.",

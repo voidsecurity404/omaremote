@@ -11,6 +11,7 @@ import (
 
 	"omaremote/internal/desktop"
 	"omaremote/internal/hypr"
+	"omaremote/internal/i18n"
 )
 
 // Remote input: keyboard through wtype (virtual-keyboard protocol), pointer
@@ -82,7 +83,7 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 		Button string  `json:"button"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -91,7 +92,7 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 	switch req.Type {
 	case "text":
 		if req.Text == "" || len(req.Text) > 4000 {
-			err = errors.New("text must be 1–4000 characters")
+			err = i18n.Err("err.text_length")
 			break
 		}
 		_, err = desktop.Output(ctx, 10*time.Second, "wtype", "--", req.Text)
@@ -116,7 +117,7 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit("input", detail, err)
 	if err != nil {
-		fail(w, err)
+		s.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -142,7 +143,7 @@ func moveCursor(ctx context.Context, output string, x, y float64) error {
 		m = &ms[0]
 	}
 	if m == nil {
-		return errors.New("no monitor")
+		return i18n.Err("err.no_monitor")
 	}
 	scale := m.Scale
 	if scale <= 0 {
@@ -170,5 +171,5 @@ func click(ctx context.Context, button string) error {
 		_, err := desktop.OutputStdin(ctx, 5*time.Second, []byte("click "+button+"\n"), "dotool")
 		return err
 	}
-	return errors.New("clicking needs ydotool or dotool")
+	return i18n.Err("err.click_tool")
 }

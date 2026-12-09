@@ -12,7 +12,6 @@ import (
 
 	"omaremote/internal/auth"
 	"omaremote/internal/desktop"
-	"omaremote/internal/i18n"
 	"omaremote/internal/screen"
 )
 
@@ -29,14 +28,14 @@ func (s *Server) wsAuth(w http.ResponseWriter, r *http.Request, needElevation bo
 	}
 	sess, ok := s.host.Sessions().Get(token)
 	if !ok {
-		writeErr(w, http.StatusUnauthorized, "unauthorized", "session expired")
+		writeErr(w, http.StatusUnauthorized, "unauthorized", s.t("err.session_expired"))
 		return nil, sess, false
 	}
 	if !s.gate(w, sess) {
 		return nil, sess, false
 	}
 	if needElevation && !s.elevated(sess) {
-		writeErr(w, http.StatusForbidden, "elevation_required", "confirm first")
+		writeErr(w, http.StatusForbidden, "elevation_required", s.t("err.confirm"))
 		return nil, sess, false
 	}
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"omaremote"}})
@@ -70,7 +69,7 @@ type wsMsg struct {
 func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	term := s.host.Terminals().Get(r.PathValue("id"))
 	if term == nil {
-		writeErr(w, http.StatusNotFound, "not_found", "terminal not found")
+		writeErr(w, http.StatusNotFound, "not_found", s.t("err.terminal_not_found"))
 		return
 	}
 	c, sess, ok := s.wsAuth(w, r, true)
@@ -147,7 +146,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 				return
 			case <-t.C:
 				if _, ok := s.host.Sessions().Get(sess.Token); !ok {
-					c.Close(websocket.StatusPolicyViolation, "session expired")
+					c.Close(websocket.StatusPolicyViolation, s.t("err.session_expired"))
 					cancel()
 					return
 				}
@@ -216,7 +215,7 @@ func (s *Server) handleScreenWS(w http.ResponseWriter, r *http.Request) {
 	defer s.host.LiveScreen(-1)
 	s.audit("screen.live", opts.Output, nil)
 	if s.host.Config().Privacy.NotifyLocalSessions {
-		desktop.Notify("Omaremote", i18n.T(s.host.Config().Language, "local.session"), false)
+		desktop.Notify("Omaremote", s.t("local.session"), false)
 	}
 
 	acks := make(chan struct{}, 4)
@@ -261,7 +260,7 @@ func (s *Server) handleScreenWS(w http.ResponseWriter, r *http.Request) {
 		}
 		if time.Since(lastCheck) > 30*time.Second {
 			if _, ok := s.host.Sessions().Get(sess.Token); !ok {
-				c.Close(websocket.StatusPolicyViolation, "session expired")
+				c.Close(websocket.StatusPolicyViolation, s.t("err.session_expired"))
 				return
 			}
 			lastCheck = time.Now()

@@ -61,7 +61,7 @@ Keyin:
 4. Botingizni oching va **Start** bosing → **«Boshqaruv panelini ochish»**.
 5. Birinchi ochilishda panel PIN yaratishni so‘raydi, keyin Face ID / barmoq izini yoqishni taklif qiladi. Keyingi safar Face ID bilan bir zumda ochiladi.
 
-Bar ikonkasi: chap tugma — panel, **o‘ng tugma — yoqish/o‘chirish**. Ikonka o‘chiq holatda xira, kimdir ulanganda (terminal, jonli ekran) urgent rangda bo‘ladi. Panel Omarchy tilida (o‘zbek, rus yoki ingliz) ko‘rinadi; bot va WebApp tili esa alohida: `omaremote set language uz`.
+Bar ikonkasi: chap tugma — panel, **o‘ng tugma — yoqish/o‘chirish**. Ikonka o‘chiq holatda xira, kimdir ulanganda (terminal, jonli ekran) urgent rangda bo‘ladi. Panel Omarchy tilida (o‘zbek, rus yoki ingliz) ko‘rinadi; bot va Mini App tili alohida tanlanadi (pastda «Tillar»).
 
 ### Eslatmalar
 
@@ -70,6 +70,13 @@ Bar ikonkasi: chap tugma — panel, **o‘ng tugma — yoqish/o‘chirish**. Iko
 - **Ekranni yozish** — `gpu-screen-recorder`, **kamera** — `ffmpeg` (Omarchy’da odatda bor).
 - Cloudflare quick tunnel har qayta ishga tushganda yangi havola beradi; bot menyu tugmasini avtomatik yangilaydi. Havola Cloudflare DNS’ida e’lon qilingandan keyingina botga beriladi (odatda 15–25 soniya), shunda telefon uni darhol ocha oladi.
 
+## Tillar
+
+Omaremote o‘zbek, rus va ingliz tillarida to‘liq ishlaydi: bot xabarlari, ogohlantirishlar, Mini App (qulf ekrani va xato xabarlari ham) hamda bar paneli.
+
+- Standart — **Avto**: bot va Mini App Telegram ilovangiz tilida gapiradi. Telegram tili bu uchtasidan boshqa bo‘lsa, kompyuter tili (`LANG`) olinadi, u ham bo‘lmasa — inglizcha.
+- Qo‘lda tanlash: bar paneli → **Bot va Mini App tili**, Mini App → Sozlamalar → Til yoki `omaremote set language auto|uz|ru|en`. Qo‘lda tanlangan til Telegram tilidan ustun turadi.
+- Bar panelining o‘zi Omarchy tilida ko‘rinadi.
 ## CLI
 
 ```
@@ -83,7 +90,7 @@ omaremote revoke            barcha WebApp seanslari va terminallarni yopish
 omaremote cancel            rejalashtirilgan o‘chirishni bekor qilish
 omaremote panic             favqulodda to‘xtatish
 omaremote audit -n 50       faoliyat jurnali
-omaremote set language uz|ru|en
+omaremote set language auto|uz|ru|en
 omaremote set tunnel_provider cloudflared|manual|none
 ```
 

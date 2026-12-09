@@ -1,4 +1,5 @@
 import { initData } from './telegram'
+import { t } from './i18n'
 import { meStore, type Me } from './state'
 
 /** Directory the app is served from (ends with "/"), e.g. /<secret>/ */
@@ -153,7 +154,22 @@ export async function openSocket(path: string): Promise<WebSocket> {
 }
 
 export function errorText(e: unknown): string {
-  if (e instanceof ApiError) return e.message || e.code
+  if (e instanceof ApiError) {
+    switch (e.code) {
+      case 'expired':
+      case 'not_admin':
+      case 'invalid':
+        return t('auth.' + e.code)
+      case 'no_init_data':
+        return t('auth.open_in_tg')
+      case 'http':
+        return t('err.server', String(e.status))
+    }
+    return e.message || e.code
+  }
+  // fetch() itself failed: Chrome "Failed to fetch", Safari "Load failed",
+  // Firefox "NetworkError when attempting to fetch resource."
+  if (e instanceof TypeError && /fetch|network|load failed/i.test(e.message)) return t('err.network')
   if (e instanceof Error) return e.message
   return String(e)
 }
