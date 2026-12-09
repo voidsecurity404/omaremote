@@ -32,7 +32,7 @@ Usage:
   omaremote enable | disable | toggle
   omaremote set-token              read the bot token from stdin
   omaremote set-admin <id>         your numeric Telegram user id
-  omaremote set <key> <value>      language auto|uz|ru|en, autostart true|false,
+  omaremote set <key> <value>      language ru|en, autostart true|false,
                                    tunnel_provider cloudflared|manual|none,
                                    public_url https://…, listen_addr host:port,
                                    notify_local_sessions, notify_local_capture,

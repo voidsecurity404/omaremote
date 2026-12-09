@@ -41,7 +41,7 @@ function signInitData() {
   const fields = {
     auth_date: String(Math.floor(Date.now() / 1000)),
     query_id: 'AAE2E' + crypto.randomBytes(4).toString('hex'),
-    user: JSON.stringify({ id: Number(admin), first_name: 'Admin', username: 'admin', language_code: 'uz' }),
+    user: JSON.stringify({ id: Number(admin), first_name: 'Admin', username: 'admin', language_code: 'en' }),
   }
   const dcs = Object.keys(fields).sort().map(k => `${k}=${fields[k]}`).join('\n')
   const secret = crypto.createHmac('sha256', 'WebAppData').update(token).digest()
@@ -72,7 +72,7 @@ function stub() {
     openSettings() { calls.push(['bio.openSettings']); },
   };
   window.Telegram = { WebApp: {
-    initData, initDataUnsafe: { user: { id: ${Number(admin)}, first_name: 'Admin', language_code: 'uz' } },
+    initData, initDataUnsafe: { user: { id: ${Number(admin)}, first_name: 'Admin', language_code: 'en' } },
     version: '8.0', platform: 'android', colorScheme: 'dark', isExpanded: true, isFullscreen: false,
     ready() { calls.push(['ready']); }, expand() { calls.push(['expand']); }, close() { calls.push(['close']); },
     isVersionAtLeast(v) { return cmp('8.0', v) >= 0; },
@@ -167,7 +167,7 @@ async function pin(digits) {
 }
 const appReady = `!!document.querySelector('.tabbar') && !document.querySelector('.lock-screen')`
 async function unlock(code = '2580') {
-  await waitFor(hasText('PIN kiriting', '.lock-screen'), 'lock screen')
+  await waitFor(hasText('Enter your PIN', '.lock-screen'), 'lock screen')
   await pin(code)
   await waitFor(appReady, 'panel after unlock', 10000)
 }
@@ -189,7 +189,7 @@ const dicts = {}
 }
 // Visible text of the page, without user data (terminal output, file names,
 // log details, input values), checked for untranslated text: a catalog key
-// shown as is, or, in English and Russian, Uzbek words left behind.
+// shown as is, or an Uzbek word left behind.
 async function untranslated(lang) {
   const text = await evaluate(`(() => {
     const c = document.querySelector('#app, body').cloneNode(true)
@@ -197,7 +197,8 @@ async function untranslated(lang) {
     return c.innerText })()`)
   // Only dotted keys: one-word keys ("on", "delete") are ordinary words.
   const keys = Object.keys(dicts.en).filter(k => k.includes('.') && new RegExp('(^|[^\\w.])' + k.replace(/\./g, '\\.') + '($|[^\\w.])').test(text))
-  const uzbek = lang === 'uz' ? [] : (text.replace(/O‘zbekcha/g, '').match(/\S*[OoGg]‘\S*/g) ?? [])
+  // Uzbek is not a language of the program: no Uzbek word may show up.
+  const uzbek = text.match(/\S*[OoGg]‘\S*/g) ?? []
   return [...keys.map(k => 'key ' + k), ...uzbek.map(w => 'uzbek "' + w + '"')]
 }
 // Opens every tab and every page under More, and collects what is untranslated.
@@ -232,7 +233,7 @@ async function switchLanguage(fromLang, label, toLang) {
   await evaluate('window.__back && window.__back()')
 }
 async function openMore(page) {
-  await tab('Yana')
+  await tab('More')
   await click(page, '.row-click')
   await waitFor(`document.querySelector('.topbar-title')?.textContent.includes(${JSON.stringify(page)})`, `page ${page}`)
 }
@@ -257,18 +258,18 @@ console.log('Omaremote WebApp e2e')
 
 await step('first open: create a PIN (mismatch rejected), Face ID offered, then dashboard', async () => {
   await load()
-  await waitFor(hasText('PIN yarating', '.lock-screen'), 'create-PIN screen')
+  await waitFor(hasText('Create a PIN', '.lock-screen'), 'create-PIN screen')
   if (await evaluate(`!!document.querySelector('.tabbar')`)) throw new Error('panel visible before a PIN exists')
   await shot('setup-pin')
   await pin('1357')
-  await waitFor(hasText('qayta kiriting', '.lock-screen'), 'repeat step')
+  await waitFor(hasText('Repeat the PIN', '.lock-screen'), 'repeat step')
   await pin('2468')
-  await waitFor(hasText('mos kelmadi', '.lock-screen'), 'mismatch error')
+  await waitFor(hasText('do not match', '.lock-screen'), 'mismatch error')
   await pin('2580')
   await pin('2580')
-  await waitFor(hasText('Face ID / barmoq izini yoqasizmi', '.lock-screen'), 'Face ID offer', 10000)
+  await waitFor(hasText('Turn on Face ID / fingerprint?', '.lock-screen'), 'Face ID offer', 10000)
   await shot('setup-biometric-offer')
-  await click('Keyinroq')
+  await click('Later')
   await waitFor(`document.querySelector('.hero h1')?.textContent.length > 0`, 'hostname')
   await waitFor(hasText('CPU', '.card'), 'CPU meter')
   const calls = await tgCalls()
@@ -277,15 +278,15 @@ await step('first open: create a PIN (mismatch rejected), Face ID offered, then 
 })
 
 await step('screenshot tile shows the real screen', async () => {
-  await click('Skrinshot', '.tile')
+  await click('Screenshot', '.tile')
   await waitFor(`(() => { const i = document.querySelector('img.shot'); return i && i.complete && i.naturalWidth > 100 })()`, 'screenshot image', 15000)
   await shot('dashboard-screenshot')
 })
 
 await step('terminal: create, run a command, see output', async () => {
   await tab('Terminal')
-  await click('Yangi terminal')
-  await waitFor(hasText('Ulangan', '.term-state'), 'terminal connected', 10000)
+  await click('New terminal')
+  await waitFor(hasText('Connected', '.term-state'), 'terminal connected', 10000)
   await clickSel('.term-host')
   await sleep(300)
   await typeText('echo e2e-4""2 && tput cols')
@@ -300,14 +301,14 @@ await step('terminal: create, run a command, see output', async () => {
 })
 
 await step('terminal survives tab switches (stays attached)', async () => {
-  await tab('Asosiy')
+  await tab('Home')
   await tab('Terminal')
   await waitFor(`document.querySelector('.xterm-rows')?.textContent.includes('e2e-42')`, 'scrollback kept')
-  await waitFor(hasText('Ulangan', '.term-state'), 'still connected')
+  await waitFor(hasText('Connected', '.term-state'), 'still connected')
 })
 
 await step('files: lists home and opens a folder', async () => {
-  await tab('Fayllar')
+  await tab('Files')
   await click('🏠', '.files-actions button')
   await waitFor(`document.querySelectorAll('.file').length > 2`, 'file list', 10000)
   const dir = await evaluate(`[...document.querySelectorAll('.file')].find(e => e.textContent.includes('📂'))?.querySelector('.file-name')?.textContent`)
@@ -323,10 +324,10 @@ await step('files: download makes a one-time link via Telegram.downloadFile', as
   await evaluate(`localStorage.setItem('omaremote.filesPath', ${JSON.stringify(home)})`)
   await load()
   await unlock()
-  await tab('Fayllar')
+  await tab('Files')
   await waitFor(hasText('e2e-download.txt', '.file-list'), 'test file listed', 10000)
   await click('e2e-download.txt', '.file')
-  await click('Yuklab olish', '.sheet button')
+  await click('Download', '.sheet button')
   const calls = await waitFor(`(window.__tgCalls || []).filter(c => c[0] === 'download')`, 'downloadFile call')
   const [, link, name] = calls[0]
   if (name !== 'e2e-download.txt') throw new Error('file name ' + name)
@@ -338,38 +339,38 @@ await step('files: download makes a one-time link via Telegram.downloadFile', as
 })
 
 await step('security: change the PIN with the pin pad (twice)', async () => {
-  await openMore('Xavfsizlik')
-  await click('PIN’ni o‘zgartirish')
-  await waitFor(hasText('Yangi PIN', '.sheet'), 'new PIN sheet')
+  await openMore('Security')
+  await click('Change PIN')
+  await waitFor(hasText('New PIN', '.sheet'), 'new PIN sheet')
   await pin('1357')
-  await waitFor(hasText('takrorlang', '.sheet'), 'confirm sheet')
+  await waitFor(hasText('Repeat the PIN', '.sheet'), 'confirm sheet')
   await pin('2468')
-  await waitFor(hasText('mos kelmadi', '.sheet'), 'mismatch error')
+  await waitFor(hasText('do not match', '.sheet'), 'mismatch error')
   await pin('2580')
   await pin('2580')
-  await waitFor(hasText('PIN saqlandi', '.toasts'), 'PIN saved toast', 10000)
+  await waitFor(hasText('PIN saved', '.toasts'), 'PIN saved toast', 10000)
   await waitFor(hasText('🔓', '.topbar'), 'unlocked indicator')
   await shot('security-pin-set')
 })
 
 await step('reopening shows the lock screen; wrong PIN rejected, right PIN opens the panel', async () => {
   await load()
-  await waitFor(hasText('PIN kiriting', '.lock-screen'), 'lock screen')
+  await waitFor(hasText('Enter your PIN', '.lock-screen'), 'lock screen')
   if (await evaluate(`!!document.querySelector('.tabbar')`)) throw new Error('panel visible while locked')
   await shot('lock-screen')
   await pin('0000')
-  await waitFor(hasText('PIN noto‘g‘ri', '.pin-error'), 'wrong PIN error')
+  await waitFor(hasText('Wrong PIN', '.pin-error'), 'wrong PIN error')
   await pin('2580')
   await waitFor(appReady, 'panel after unlock', 10000)
-  await tab('Fayllar')
+  await tab('Files')
   await waitFor(`document.querySelectorAll('.file').length > 0`, 'files after unlock', 10000)
   await waitFor(hasText('🔓', '.topbar'), 'unlocked')
 })
 
 await step('security: register Face ID (stubbed BiometricManager)', async () => {
-  await openMore('Xavfsizlik')
-  await click('Yoqish', '.card-actions button')
-  await waitFor(hasText('Biometrika yoqildi', '.toasts'), 'biometric saved', 10000)
+  await openMore('Security')
+  await click('Enable', '.card-actions button')
+  await waitFor(hasText('Biometrics enabled', '.toasts'), 'biometric saved', 10000)
   const calls = await tgCalls()
   if (!calls.some(c => c[0] === 'bio.update' && c[1] === 'set')) throw new Error('token not stored on device')
   await shot('security-biometric')
@@ -378,16 +379,16 @@ await step('security: register Face ID (stubbed BiometricManager)', async () => 
 await step('reopening unlocks with Face ID automatically', async () => {
   await load()
   await waitFor(appReady, 'panel after Face ID', 10000)
-  await tab('Fayllar')
+  await tab('Files')
   await waitFor(`document.querySelectorAll('.file').length > 0`, 'files after biometric unlock', 10000)
   const calls = await tgCalls()
   if (!calls.some(c => c[0] === 'bio.authenticate')) throw new Error('biometric prompt not used')
 })
 
 await step('sessions list shows this panel; processes load', async () => {
-  await openMore('Xavfsizlik')
-  await waitFor(hasText('shu', '.badge'), 'current session badge')
-  await openMore('Jarayonlar')
+  await openMore('Security')
+  await waitFor(hasText('this', '.badge'), 'current session badge')
+  await openMore('Processes')
   await waitFor(`document.querySelectorAll('.proc:not(.head)').length > 5`, 'process rows', 10000)
   await click('RAM', '.segmented button')
   await waitFor(`document.querySelector('.segmented .active')?.textContent === 'RAM'`, 'sorted by RAM')
@@ -395,12 +396,12 @@ await step('sessions list shows this panel; processes load', async () => {
 })
 
 await step('quick command and macro run', async () => {
-  await openMore('Tezkor buyruq')
+  await openMore('Quick command')
   await clickSel('.field input')
   await typeText('echo quick-$((3*3))')
   await pressEnter()
   await waitFor(hasText('quick-9', 'pre.output'), 'quick command output', 10000)
-  await openMore('Makroslar')
+  await openMore('Macros')
   await waitFor(`document.querySelectorAll('.macro').length >= 1`, 'macros')
   await clickSel('.macro-run')
   await waitFor(`document.querySelector('pre.output')?.textContent.length > 0`, 'macro output', 20000)
@@ -408,70 +409,67 @@ await step('quick command and macro run', async () => {
 })
 
 await step('read-only pages render (power, media, windows, omarchy, log)', async () => {
-  await openMore('Quvvat')
-  await waitFor(hasText('O‘chirish', '.tile'), 'power tiles')
+  await openMore('Power')
+  await waitFor(hasText('Shut', '.tile'), 'power tiles')
   await shot('power')
-  await openMore('Ovoz va media')
+  await openMore('Sound & media')
   await waitFor(`document.querySelector('.card') !== null`, 'media card', 10000)
-  await openMore('Oynalar')
+  await openMore('Windows')
   await waitFor(`document.querySelector('.ws-grid, .empty') !== null`, 'windows', 10000)
   await shot('windows')
   await openMore('Omarchy')
   await waitFor(`document.querySelector('.theme-grid, .empty') !== null`, 'omarchy', 10000)
   await shot('omarchy')
-  await openMore('Faoliyat jurnali')
+  await openMore('Activity log')
   await waitFor(`document.querySelectorAll('.log-row').length > 3`, 'log rows', 10000)
   await waitFor(hasText('elevate', '.log'), 'elevate entry logged')
   await shot('log')
 })
 
 await step('power popup cancelled does nothing', async () => {
-  await openMore('Quvvat')
+  await openMore('Power')
   await evaluate("window.__popupAnswer = ''")
-  await click('Uyqu', '.tile')
+  await click('Sleep', '.tile')
   const calls = await waitFor(`(window.__tgCalls || []).filter(c => c[0] === 'popup')`, 'confirmation popup')
   if (!calls.length) throw new Error('no popup')
   await sleep(400)
-  if (await evaluate(hasText('Bajarildi', '.toasts'))) throw new Error('action ran without confirmation')
+  if (await evaluate(hasText('the computer is executing it', '.toasts'))) throw new Error('action ran without confirmation')
 })
 
-await step('Uzbek: every page fully translated', async () => {
-  const problems = await sweepPages('uz')
-  if (problems.length) throw new Error(problems.slice(0, 8).join('; '))
-})
-
-await step('English: switch, every page fully translated', async () => {
-  await switchLanguage('uz', 'English', 'en')
+await step('English: every page fully translated', async () => {
   const problems = await sweepPages('en')
-  await shot('home-en')
+  await shot('more-en')
   if (problems.length) throw new Error(problems.slice(0, 8).join('; '))
 })
 
 await step('Russian: switch, every page fully translated', async () => {
   await switchLanguage('en', 'Русский', 'ru')
   const problems = await sweepPages('ru')
-  await shot('home-ru')
+  await shot('more-ru')
   if (problems.length) throw new Error(problems.slice(0, 8).join('; '))
 })
 
-await step('Auto follows the Telegram language (uz here), lock screen too', async () => {
-  await switchLanguage('ru', dicts.ru['set.lang_auto'], 'uz')
-  await openMore('Sozlamalar')
-  await waitFor(hasText('Hozir: O‘zbekcha', '.page'), 'auto hint names the language')
-  await shot('settings-auto')
+await step('the language picker has only Russian and English; back to English', async () => {
+  await tab(dicts.ru['tab.more'])
+  await click(dicts.ru['page.settings'], '.row-click')
+  const options = await evaluate(`[...document.querySelectorAll('.segmented')][0] ? [...[...document.querySelectorAll('.segmented')][0].querySelectorAll('button')].map(b => b.textContent.trim()) : []`)
+  if (JSON.stringify(options) !== JSON.stringify(['Русский', 'English'])) throw new Error('language options ' + JSON.stringify(options))
+  await shot('settings-languages')
+  await evaluate('window.__back && window.__back()')
+  await switchLanguage('ru', 'English', 'en')
 })
 
 await step('screen: live view streams frames, then stops', async () => {
-  await tab('Ekran')
-  await click('Jonli', '.btn')
+  await tab('Screen')
+  await click('Live', '.btn')
   await waitFor(`/[0-9.]+ fps/.test(document.querySelector('.live-badge')?.textContent || '')`, 'fps counter', 15000)
   await shot('live')
-  await click('To‘xtatish', '.btn')
+  await click('Stop', '.btn')
   await waitFor(`!document.querySelector('.live-badge')`, 'live stopped')
 })
 
 await step('back button and bot side effects', async () => {
-  await openMore('Sozlamalar')
+  await openMore('Settings')
   const back = await evaluate('window.Telegram.WebApp.BackButton.isVisible')
   if (!back) throw new Error('Telegram BackButton not shown on a sub page')
   await evaluate('window.__back && window.__back()')

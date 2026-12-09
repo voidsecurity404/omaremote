@@ -29,7 +29,7 @@ func TestDefaultIsValid(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Fatalf("default config invalid: %v", err)
 	}
-	if c.Language != "auto" {
+	if c.Language != "ru" && c.Language != "en" {
 		t.Errorf("default language %q", c.Language)
 	}
 }
@@ -61,15 +61,11 @@ func TestNormalizeClamps(t *testing.T) {
 	c.Security.ElevationMinutes = 0
 	c.Shell.TimeoutSeconds = -1
 	c.Language = "klingon"
-	c.TelegramLanguage = "<b>ru</b>"
 	c.Normalize()
-	if c.TelegramLanguage != "" {
-		t.Errorf("junk Telegram language kept: %q", c.TelegramLanguage)
-	}
 	if c.Security.ElevationMinutes <= 0 || c.Shell.TimeoutSeconds <= 0 {
 		t.Errorf("not clamped: %+v %+v", c.Security, c.Shell)
 	}
-	if c.Language != "auto" {
+	if c.Language != "ru" && c.Language != "en" {
 		t.Errorf("language %q", c.Language)
 	}
 }
@@ -126,5 +122,28 @@ func TestMaskToken(t *testing.T) {
 	m := MaskToken("123456789:AAH-abcdefghijklmnopqrstuvwxyz0123456")
 	if m == "" || utf8.RuneCountInString(m) > 24 || strings.Contains(m, "abcdefghijklmnop") {
 		t.Fatalf("mask = %q", m)
+	}
+}
+
+// Only Russian and English remain: an older Uzbek or auto setting becomes
+// the default for the computer's language.
+func TestLanguageDefaultAndMigration(t *testing.T) {
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LC_MESSAGES", "")
+	for _, c := range []struct{ locale, setting, want string }{
+		{"ru_RU.UTF-8", "uz", "ru"},
+		{"ru_RU.UTF-8", "auto", "ru"},
+		{"en_US.UTF-8", "uz", "en"},
+		{"uz_UZ.UTF-8", "", "en"},
+		{"ru_RU.UTF-8", "en", "en"}, // a choice is kept
+		{"en_US.UTF-8", "ru", "ru"},
+	} {
+		t.Setenv("LANG", c.locale)
+		cfg := Default()
+		cfg.Language = c.setting
+		cfg.Normalize()
+		if cfg.Language != c.want {
+			t.Errorf("LANG=%s language %q → %q, want %q", c.locale, c.setting, cfg.Language, c.want)
+		}
 	}
 }

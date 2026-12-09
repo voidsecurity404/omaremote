@@ -73,8 +73,6 @@
 
   "footer.autostart": "Запускать вместе с компьютером",
   "footer.language": "Язык бота и Mini App",
-  "footer.languageAuto": "Авто",
-  "footer.languageAutoHint": "Следует языку Telegram, сейчас: %1",
   "notice.language": "Язык изменён",
   "footer.panic": "Экстренная остановка",
   "footer.panicNow": "Остановить",

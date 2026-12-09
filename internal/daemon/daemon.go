@@ -414,7 +414,7 @@ func (a *App) Status() core.Status {
 	a.mu.Lock()
 	st := core.Status{
 		Version: version.String(), StartedAt: a.started, Enabled: a.enabled,
-		AdminID: cfg.AdminID, TokenMasked: config.MaskToken(sec.BotToken), Language: cfg.Language, LanguageUsed: i18n.Resolve(cfg.Language, cfg.TelegramLanguage),
+		AdminID: cfg.AdminID, TokenMasked: config.MaskToken(sec.BotToken), Language: cfg.Language,
 		Autostart: cfg.Autostart, BotState: a.botState, BotUsername: a.botUser, BotError: a.botErr,
 		LiveScreens: a.live, DiskEncrypted: a.encrypted,
 	}
@@ -665,8 +665,8 @@ func (a *App) setOption(args setArgs) (any, error) {
 		case "alerts_unauthorized":
 			c.Alerts.Unauthorized = b
 		case "language":
-			if s != i18n.Auto && !i18n.Supported(s) {
-				return errors.New("language must be auto, uz, ru or en")
+			if !i18n.Supported(s) {
+				return errors.New("language must be ru or en")
 			}
 			c.Language = s
 		case "tunnel_provider":
@@ -728,27 +728,7 @@ func (a *App) applyConfig() {
 func (a *App) SettingsChanged() { a.applyConfig() }
 
 // Lang implements core.Host.
-func (a *App) Lang() string {
-	cfg := a.store.Get()
-	return i18n.Resolve(cfg.Language, cfg.TelegramLanguage)
-}
-
-// SeenLanguage implements core.Host. A change that switches the auto
-// language re-applies the settings, so the bot's menu follows at once.
-func (a *App) SeenLanguage(code string) {
-	code = strings.ToLower(strings.TrimSpace(code))
-	if !config.ValidLanguageTag(code) || a.store.Get().TelegramLanguage == code {
-		return
-	}
-	before := a.Lang()
-	if _, err := a.store.Update(func(c *config.Config) error { c.TelegramLanguage = code; return nil }); err != nil {
-		a.log.Warn("saving the Telegram language failed", "err", err)
-		return
-	}
-	if a.Lang() != before {
-		a.applyConfig()
-	}
-}
+func (a *App) Lang() string { return a.store.Get().Language }
 
 func (a *App) selfTest(ctx context.Context) (any, error) {
 	cfg := a.store.Get()

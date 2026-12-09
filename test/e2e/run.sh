@@ -32,7 +32,7 @@ chmod 700 "$OMAREMOTE_HOME" "$OMAREMOTE_HOME/config"
 cat > "$OMAREMOTE_HOME/config/config.json" <<EOF
 {
   "admin_id": $ADMIN,
-  "language": "uz",
+  "language": "en",
   "autostart": true,
   "telegram_api": "http://127.0.0.1:$TGPORT",
   "tunnel": {"provider": "manual", "public_url": "https://127.0.0.1:1", "listen_addr": "127.0.0.1:$WEBPORT"},

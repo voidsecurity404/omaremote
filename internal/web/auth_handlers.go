@@ -86,7 +86,6 @@ func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.authLim.Reset(ip)
-	s.host.SeenLanguage(user.LanguageCode)
 	sess := s.host.Sessions().Create(user.ID, r.UserAgent(), ip)
 	s.audit("auth", ip, nil)
 	s.host.Changed()

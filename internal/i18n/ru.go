@@ -251,7 +251,6 @@ var ru = map[string]string{
 	"err.conflict":       "этот токен используется другой программой (конфликт getUpdates)",
 
 	// Messages for errors shown in the panel.
-	"lang.auto":              "🌐 Авто",
 	"err.pin_length":         "PIN должен содержать от 4 до 12 цифр",
 	"err.pin_digits":         "PIN должен состоять только из цифр",
 	"err.file_large":         "Файл больше %d МБ",

@@ -251,7 +251,6 @@ var en = map[string]string{
 	"err.conflict":       "this token is used by another program (getUpdates conflict)",
 
 	// Messages for errors shown in the panel.
-	"lang.auto":              "🌐 Auto",
 	"err.pin_length":         "The PIN must be 4 to 12 digits",
 	"err.pin_digits":         "The PIN must contain digits only",
 	"err.file_large":         "The file is larger than %d MB",

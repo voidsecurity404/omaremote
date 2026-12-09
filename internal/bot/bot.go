@@ -259,7 +259,6 @@ func (b *Bot) handle(ctx context.Context, u tg.Update) {
 			b.stranger(m.From, m.Chat, m.Text)
 			return
 		}
-		b.host.SeenLanguage(m.From.Language)
 		b.onMessage(ctx, m)
 	case u.CallbackQuery != nil:
 		q := u.CallbackQuery
@@ -272,7 +271,6 @@ func (b *Bot) handle(ctx context.Context, u tg.Update) {
 			b.stranger(&q.From, chat, "callback:"+q.Data)
 			return
 		}
-		b.host.SeenLanguage(q.From.Language)
 		b.onCallback(ctx, q)
 	}
 }

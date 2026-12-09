@@ -537,8 +537,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 
 // settingsDTO is what the WebApp may read and change.
 type settingsDTO struct {
-	Language   string               `json:"language"`        // auto, uz, ru or en
-	LangUsed   string               `json:"language_active"` // what auto resolves to (read only)
+	Language   string               `json:"language"` // ru or en
 	Alerts     config.AlertsConfig  `json:"alerts"`
 	Privacy    config.PrivacyConfig `json:"privacy"`
 	Timeout    int                  `json:"shell_timeout"`
@@ -553,7 +552,7 @@ type settingsDTO struct {
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	c := s.host.Config()
 	writeJSON(w, http.StatusOK, settingsDTO{
-		Language: c.Language, LangUsed: i18n.Resolve(c.Language, c.TelegramLanguage), Alerts: c.Alerts, Privacy: c.Privacy, Timeout: c.Shell.TimeoutSeconds,
+		Language: c.Language, Alerts: c.Alerts, Privacy: c.Privacy, Timeout: c.Shell.TimeoutSeconds,
 		ChatShell: c.Security.AllowShellInChat, ChatCtl: c.Security.ChatControls, UploadDir: c.Files.UploadDir, RecordSec: c.Files.RecordSeconds,
 		ShowHidden: c.Files.ShowHidden, Elevation: c.Security.ElevationMinutes,
 	})
@@ -570,7 +569,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err := s.host.Store().Update(func(c *config.Config) error {
-		if d.Language != i18n.Auto && !i18n.Supported(d.Language) {
+		if !i18n.Supported(d.Language) {
 			return i18n.Err("err.bad_language")
 		}
 		c.Language = d.Language

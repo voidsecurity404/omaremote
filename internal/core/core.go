@@ -40,8 +40,7 @@ type Status struct {
 	Enabled       bool           `json:"enabled"`
 	AdminID       int64          `json:"admin_id"`
 	TokenMasked   string         `json:"token_masked"`
-	Language      string         `json:"language"`        // the setting: auto, uz, ru or en
-	LanguageUsed  string         `json:"language_active"` // what auto resolves to
+	Language      string         `json:"language"` // ru or en
 	Autostart     bool           `json:"autostart"`
 	BotState      string         `json:"bot_state"`
 	BotUsername   string         `json:"bot_username"`
@@ -93,12 +92,8 @@ type Host interface {
 	Notifier() Notifier
 	// SecurityEvent reports a failed authentication attempt.
 	SecurityEvent(source, detail string)
-	// Lang is the language to speak to the admin in (uz, ru or en): the
-	// setting, or for auto their Telegram app's language.
+	// Lang is the language the admin picked: ru or en.
 	Lang() string
-	// SeenLanguage records the admin's Telegram language (a language_code
-	// from a message or a WebApp login).
-	SeenLanguage(code string)
 }
 
 // Notifier pushes messages to the admin's chat.

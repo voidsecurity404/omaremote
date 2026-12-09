@@ -140,13 +140,10 @@ Panel {
 
   property var queue: []
 
+  // The bot and Mini App language: "ru" or "en" ("" until the daemon says).
   function languageSetting() {
     var l = root.remote ? Model.clean(root.remote.language, 8) : ""
-    return ["auto", "uz", "ru", "en"].indexOf(l) >= 0 ? l : "auto"
-  }
-
-  function languageName(code) {
-    return ({ uz: "O‘zbekcha", ru: "Русский", en: "English" })[code] || Model.clean(code, 8)
+    return ["ru", "en"].indexOf(l) >= 0 ? l : ""
   }
 
   function run(action, args, input) {
@@ -745,8 +742,6 @@ Panel {
             ButtonGroup {
               id: languageGroup
               options: [
-                { value: "auto", label: strings.t("footer.languageAuto") },
-                { value: "uz", label: "O‘zbekcha" },
                 { value: "ru", label: "Русский" },
                 { value: "en", label: "English" }
               ]
@@ -758,13 +753,6 @@ Panel {
               onChanged: function(v) {
                 if (v !== root.languageSetting()) root.run("language", ["set", "language", v])
               }
-            }
-            PlainHint {
-              visible: text !== ""
-              width: parent.width
-              text: root.languageSetting() === "auto" && root.remote && root.remote.language_active
-                ? strings.t("footer.languageAutoHint").arg(root.languageName(root.remote.language_active))
-                : ""
             }
           }
           RowLayout {

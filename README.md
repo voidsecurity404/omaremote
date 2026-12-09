@@ -2,13 +2,13 @@
 
 Omarchy kompyuteringizni Telegram orqali boshqarish: botdagi **Mini App (boshqaruv paneli)** va yuqoridagi **bar vidjeti**.
 
-Hammasi Mini App ichida: chatda faqat **«Boshqaruv panelini ochish»** tugmasi (va pastdagi «Boshqaruv» menyu tugmasi) hamda ogohlantirishlar bo‘ladi. Panel har ochilganda qulflangan — PIN yoki Face ID kiritilmaguncha hech narsa ko‘rinmaydi.
+Hammasi Mini App ichida: chatda faqat **«Открыть панель управления» / «Open control panel»** tugmasi (va pastdagi «Управление» / «Control» menyu tugmasi) hamda ogohlantirishlar bo‘ladi. Panel har ochilganda qulflangan — PIN yoki Face ID kiritilmaguncha hech narsa ko‘rinmaydi.
 
 Bot **faqat siz kiritgan Telegram ID’ga** javob beradi. Boshqa har qanday odam javob olmaydi, uning urinishi esa sizga xabar qilinadi.
 
 ## Imkoniyatlar
 
-Quyidagi jadvaldagi «Chat» ustuni — zaxira rejim: Mini App havolasi ishlamay qolsa, Sozlamalar → **Chat tugmalari (zaxira)** yoki `omaremote set chat_controls true` bilan chatga eski tugmalar qaytadi (standart holatda o‘chiq).
+Quyidagi jadvaldagi «Chat» ustuni — zaxira rejim: Mini App havolasi ishlamay qolsa, Настройки → **Кнопки в чате (запасной вариант)** (Settings → **Chat buttons (fallback)**) yoki `omaremote set chat_controls true` bilan chatga eski tugmalar qaytadi (standart holatda o‘chiq).
 
 | | Chat (zaxira) | Mini App |
 |---|---|---|
@@ -57,11 +57,11 @@ Keyin:
 
 1. Telegram’da **@BotFather** → `/newbot` → tokenni nusxalang.
 2. **@userinfobot** sizning raqamli ID’ingizni ko‘rsatadi.
-3. Bardagi **Omaremote** ikonkasini bosing → tokenni va ID’ni kiriting → **Saqlash**.
-4. Botingizni oching va **Start** bosing → **«Boshqaruv panelini ochish»**.
+3. Bardagi **Omaremote** ikonkasini bosing → tokenni va ID’ni kiriting → **Сохранить / Save**. Shu panelda bot va Mini App tilini tanlang: **Русский** yoki **English**.
+4. Botingizni oching va **Start** bosing → **«Открыть панель управления» / «Open control panel»**.
 5. Birinchi ochilishda panel PIN yaratishni so‘raydi, keyin Face ID / barmoq izini yoqishni taklif qiladi. Keyingi safar Face ID bilan bir zumda ochiladi.
 
-Bar ikonkasi: chap tugma — panel, **o‘ng tugma — yoqish/o‘chirish**. Ikonka o‘chiq holatda xira, kimdir ulanganda (terminal, jonli ekran) urgent rangda bo‘ladi. Panel Omarchy tilida (o‘zbek, rus yoki ingliz) ko‘rinadi; bot va Mini App tili alohida tanlanadi (pastda «Tillar»).
+Bar ikonkasi: chap tugma — panel, **o‘ng tugma — yoqish/o‘chirish**. Ikonka o‘chiq holatda xira, kimdir ulanganda (terminal, jonli ekran) urgent rangda bo‘ladi. Panel Omarchy tilida ko‘rinadi (rus bo‘lsa ruscha, boshqa hollarda inglizcha); bot va Mini App tili alohida tanlanadi (pastda «Tillar»).
 
 ### Eslatmalar
 
@@ -72,11 +72,14 @@ Bar ikonkasi: chap tugma — panel, **o‘ng tugma — yoqish/o‘chirish**. Iko
 
 ## Tillar
 
-Omaremote o‘zbek, rus va ingliz tillarida to‘liq ishlaydi: bot xabarlari, ogohlantirishlar, Mini App (qulf ekrani va xato xabarlari ham) hamda bar paneli.
+Omaremote ikki tilda ishlaydi: **rus** va **ingliz**. Bot xabarlari, ogohlantirishlar, Mini App (qulf ekrani va xato xabarlari ham) tanlangan tilda bo‘ladi. Tilni foydalanuvchining o‘zi tanlaydi, Telegram tiliga qarab avtomatik almashmaydi.
 
-- Standart — **Avto**: bot va Mini App Telegram ilovangiz tilida gapiradi. Telegram tili bu uchtasidan boshqa bo‘lsa, kompyuter tili (`LANG`) olinadi, u ham bo‘lmasa — inglizcha.
-- Qo‘lda tanlash: bar paneli → **Bot va Mini App tili**, Mini App → Sozlamalar → Til yoki `omaremote set language auto|uz|ru|en`. Qo‘lda tanlangan til Telegram tilidan ustun turadi.
-- Bar panelining o‘zi Omarchy tilida ko‘rinadi.
+- Bar paneli → **Язык бота и Mini App** (Bot and Mini App language): **Русский** yoki **English**.
+- Mini App → Ещё → Настройки → Язык (More → Settings → Language).
+- Terminal: `omaremote set language ru` yoki `omaremote set language en`.
+
+Til hali tanlanmagan bo‘lsa, kompyuter tili rus bo‘lsa ruscha, aks holda inglizcha turadi.
+
 ## CLI
 
 ```
@@ -90,7 +93,7 @@ omaremote revoke            barcha WebApp seanslari va terminallarni yopish
 omaremote cancel            rejalashtirilgan o‘chirishni bekor qilish
 omaremote panic             favqulodda to‘xtatish
 omaremote audit -n 50       faoliyat jurnali
-omaremote set language auto|uz|ru|en
+omaremote set language ru|en
 omaremote set tunnel_provider cloudflared|manual|none
 ```
 

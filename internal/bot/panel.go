@@ -26,10 +26,19 @@ func (b *Bot) deviceName() string {
 // the chat fallback) keep under the message field.
 var oldKeyboardKeys = []string{"kb.screenshot", "kb.status", "kb.power", "kb.menu"}
 
+// legacyKeyboard holds the labels of the Uzbek keyboard the first version
+// sent (Uzbek is no longer a language of the program).
+var legacyKeyboard = []string{"📸 Skrinshot", "📊 Holat", "⚡ Quvvat", "🧰 Menyu"}
+
 // fromOldKeyboard reports whether text is one of those buttons, in any
 // language (the language may have changed since the keyboard was sent).
 func fromOldKeyboard(text string) bool {
-	for _, lang := range []string{"uz", "ru", "en"} {
+	for _, l := range legacyKeyboard {
+		if text == l {
+			return true
+		}
+	}
+	for _, lang := range i18n.Languages {
 		for _, k := range oldKeyboardKeys {
 			if text == i18n.T(lang, k) {
 				return true

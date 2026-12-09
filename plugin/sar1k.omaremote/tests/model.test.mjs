@@ -10,7 +10,7 @@ const src = fs.readFileSync(path.join(dir, 'Model.js'), 'utf8').replace(/^\.prag
 const names = [...src.matchAll(/^function (\w+)/gm)].map(m => m[1])
 const M = new Function(`${src}\nreturn { ${names.join(', ')}, GLYPH_ON, GLYPH_OFF, GLYPH_ACTIVE }`)()
 const qml = fs.readFileSync(path.join(dir, 'Panel.qml'), 'utf8')
-const catalogs = Object.fromEntries(['en', 'uz', 'ru'].map(l => [l, JSON.parse(fs.readFileSync(path.join(dir, 'i18n', `${l}.json`), 'utf8'))]))
+const catalogs = Object.fromEntries(['en', 'ru'].map(l => [l, JSON.parse(fs.readFileSync(path.join(dir, 'i18n', `${l}.json`), 'utf8'))]))
 
 test('phase covers every state', () => {
   const st = { configured: true, enabled: true, bot_state: 'online', active: false }

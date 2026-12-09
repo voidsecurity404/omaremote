@@ -1221,13 +1221,9 @@ func (b *Bot) settings(ctx context.Context, editID int) {
 	cfg := b.host.Config()
 	sec := b.host.Store().Secrets()
 	a := cfg.Alerts
-	lang := strings.ToUpper(b.lang())
-	if cfg.Language == i18n.Auto {
-		lang = b.t("lang.auto") + " · " + lang
-	}
-	text := b.t("settings.title", lang, onOff(sec.PinHash != ""), onOff(sec.BiometricHash != ""))
+	text := b.t("settings.title", strings.ToUpper(cfg.Language), onOff(sec.PinHash != ""), onOff(sec.BiometricHash != ""))
 	rows := [][]tg.InlineButton{
-		row(btn(b.t("lang.auto"), "lang:auto"), btn("🇺🇿 O‘zbek", "lang:uz"), btn("🇷🇺 Русский", "lang:ru"), btn("🇬🇧 English", "lang:en")),
+		row(btn("🇷🇺 Русский", "lang:ru"), btn("🇬🇧 English", "lang:en")),
 		row(btn(onOff(a.Online)+" "+b.t("set.online"), "al:online"), btn(onOff(a.Power)+" "+b.t("set.power"), "al:power")),
 		row(btn(onOff(a.Battery)+" "+b.t("set.battery"), "al:battery"), btn(onOff(a.Temperature)+" "+b.t("set.temp"), "al:temp")),
 		row(btn(onOff(a.Disk)+" "+b.t("set.disk"), "al:disk"), btn(onOff(a.Unauthorized)+" "+b.t("set.stranger"), "al:stranger")),
@@ -1272,8 +1268,8 @@ func (b *Bot) toggleSetting(ctx context.Context, key string, msgID int) {
 
 func (b *Bot) setLanguage(ctx context.Context, lang string, msgID int) {
 	lang = strings.ToLower(strings.TrimSpace(lang))
-	if lang != i18n.Auto && !i18n.Supported(lang) {
-		b.reply(ctx, "auto | uz | ru | en")
+	if !i18n.Supported(lang) {
+		b.reply(ctx, "ru | en")
 		return
 	}
 	_, err := b.host.Store().Update(func(c *config.Config) error { c.Language = lang; return nil })

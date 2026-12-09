@@ -29,9 +29,9 @@ export function SettingsPage() {
       const v = await put<Settings>('settings', s)
       setS(v)
       setSaved(JSON.stringify(v))
-      setLang(v.language_active)
+      setLang(v.language)
       const me = meStore.get()
-      if (me) meStore.set({ ...me, language: v.language_active, elevation_minutes: v.elevation_minutes })
+      if (me) meStore.set({ ...me, language: v.language, elevation_minutes: v.elevation_minutes })
       haptic.ok()
       toast(t('saved'), 'ok')
     } catch (e) {
@@ -43,8 +43,7 @@ export function SettingsPage() {
   return (
     <div class="page">
       <Card title={`🌐 ${t('set.language')}`}>
-        <Segmented value={s.language} onChange={v => set('language', v)} options={[{ value: 'auto', label: t('set.lang_auto') }, ...['uz', 'ru', 'en'].map(l => ({ value: l, label: languageNames[l] }))]} />
-        {s.language === 'auto' && <p class="muted small">{t('set.lang_auto_hint', languageNames[s.language_active] ?? s.language_active)}</p>}
+        <Segmented value={s.language} onChange={v => set('language', v)} options={Object.keys(languageNames).map(l => ({ value: l, label: languageNames[l] }))} />
       </Card>
 
       <Card title={`🔔 ${t('set.alerts')}`} pad={false}>

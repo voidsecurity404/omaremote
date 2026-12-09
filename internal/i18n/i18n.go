@@ -1,4 +1,5 @@
-// Package i18n holds the bot's message catalogs (Uzbek, Russian, English).
+// Package i18n holds the message catalogs (Russian and English). The admin
+// picks the language; it is never guessed after installation.
 // Messages use Telegram HTML; arguments are already escaped by callers.
 package i18n
 
@@ -9,14 +10,10 @@ import (
 	"strings"
 )
 
-// Default is the fallback language.
-const Default = "uz"
+var catalogs = map[string]map[string]string{"ru": ru, "en": en}
 
-// Auto is the language setting that follows the admin's Telegram app (and,
-// until the bot has heard from them, the computer's language).
-const Auto = "auto"
-
-var catalogs = map[string]map[string]string{"uz": uz, "ru": ru, "en": en}
+// Languages lists the supported languages in picker order.
+var Languages = []string{"ru", "en"}
 
 // Supported reports whether lang has a catalog.
 func Supported(lang string) bool { _, ok := catalogs[lang]; return ok }
@@ -36,7 +33,7 @@ func T(lang, key string, args ...any) string {
 	return fmt.Sprintf(s, args...)
 }
 
-// Match maps a language tag ("ru", "ru-RU", "uz_UZ.UTF-8") to a catalog, or
+// Match maps a language tag ("ru", "ru-RU", "en_US.UTF-8") to a catalog, or
 // "" when there is none for it.
 func Match(tag string) string {
 	tag = strings.ToLower(strings.TrimSpace(tag))
@@ -59,17 +56,11 @@ func System() string {
 	return ""
 }
 
-// Resolve picks the language to speak: the setting itself unless it is auto,
-// then the admin's Telegram language, then the computer's, then English.
-func Resolve(setting, telegram string) string {
-	if Supported(setting) {
-		return setting
-	}
-	if l := Match(telegram); l != "" {
-		return l
-	}
-	if l := System(); l != "" {
-		return l
+// Default is the language a fresh installation starts with, until the
+// admin picks one: Russian on a Russian system, English otherwise.
+func Default() string {
+	if System() == "ru" {
+		return "ru"
 	}
 	return "en"
 }
