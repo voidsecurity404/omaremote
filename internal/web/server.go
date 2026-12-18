@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -210,15 +211,47 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
-		host := r.Host
 		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; "+
-			"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss://"+host+" ws://"+host+"; "+
+			"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' "+s.socketSources(r)+"; "+
 			"frame-ancestors https://web.telegram.org https://*.telegram.org; base-uri 'none'; form-action 'none'; object-src 'none'")
 		if strings.Contains(r.URL.Path, "/api/") {
 			h.Set("Cache-Control", "no-store")
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// publicHosts returns the host of the public WebApp link (the tunnel's
+// name), or nothing while there is none.
+func (s *Server) publicHosts() []string {
+	u, err := url.Parse(s.host.WebAppURL())
+	if err != nil || u.Host == "" {
+		return nil
+	}
+	return []string{u.Host}
+}
+
+// socketSources lists the WebSocket origins the page may connect to. Not
+// every WebView counts ws:/wss: as 'self', so hosts are named. The tunnel
+// rewrites the Host header to the local listen address (cloudflared
+// --http-host-header), so r.Host alone is not the name the phone used: the
+// public host of the WebApp link is named as well.
+func (s *Server) socketSources(r *http.Request) string {
+	hosts := append([]string{r.Host}, s.publicHosts()...)
+	var b strings.Builder
+	seen := map[string]bool{}
+	for _, h := range hosts {
+		h = strings.ToLower(h)
+		if h == "" || seen[h] || strings.ContainsAny(h, " ;,'\"\r\n") {
+			continue
+		}
+		seen[h] = true
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString("wss://" + h + " ws://" + h)
+	}
+	return b.String()
 }
 
 func (s *Server) staticHandler() http.Handler {

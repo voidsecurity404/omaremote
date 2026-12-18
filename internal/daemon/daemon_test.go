@@ -590,6 +590,26 @@ func testWeb(t *testing.T, e *env) {
 	if _, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"omaremote", "wrong"}}); err == nil {
 		t.Fatal("websocket accepted a bad token")
 	}
+	// Through the tunnel the browser's Origin is the public host while Host
+	// is the local address (cloudflared --http-host-header): that must be
+	// accepted, and any other site refused.
+	tunnelOrigin := http.Header{"Origin": {"https://127.0.0.1:1"}}
+	pc, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"omaremote", tok}, HTTPHeader: tunnelOrigin})
+	if err != nil {
+		t.Fatalf("websocket from the public origin refused: %v", err)
+	}
+	pc.Close(websocket.StatusNormalClosure, "")
+	if _, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"omaremote", tok}, HTTPHeader: http.Header{"Origin": {"https://evil.example"}}}); err == nil {
+		t.Fatal("websocket accepted a foreign origin")
+	}
+	pageRes, err := hc.Get(e.base + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageRes.Body.Close()
+	if csp := pageRes.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "wss://127.0.0.1:1") {
+		t.Fatalf("CSP does not allow the public WebSocket host: %s", csp)
+	}
 	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{Subprotocols: []string{"omaremote", tok}})
 	if err != nil {
 		t.Fatal(err)
@@ -750,5 +770,42 @@ func testLanguages(t *testing.T, e *env) {
 	settings["language"] = "ru"
 	if code, m := call("PUT", "/api/settings", tok, settings); code != 200 || m["language"] != "ru" {
 		t.Fatalf("switching to Russian = %d %v", code, m)
+	}
+}
+
+// TestMenuButtonFollowsLink: a failed setChatMenuButton is retried (no
+// network at boot, a DNS hiccup when the tunnel restarts), and the panel
+// buttons already in the chat are moved to a new link.
+func TestMenuButtonFollowsLink(t *testing.T) {
+	e := start(t)
+	e.fake.Text(admin, "/start")
+	// The test link takes ~20 s to be ready; the panel button follows then.
+	if _, ok := e.fake.WaitFor(e.since, 40*time.Second, func(c faketg.Call) bool {
+		return c.Method == "sendMessage" && hasWebAppButton(c)
+	}); !ok {
+		t.Fatal("no panel message")
+	}
+	e.since = e.fake.LastSeq()
+
+	const next = "https://next-link.example/secret/"
+	e.fake.FailNext("setChatMenuButton", 1)
+	e.app.mu.Lock()
+	b := e.app.bot
+	e.app.mu.Unlock()
+	b.UpdateMenuButton(next)
+
+	isMenu := func(c faketg.Call) bool {
+		return c.Method == "setChatMenuButton" && strings.Contains(fmt.Sprint(c.Params["menu_button"]), next)
+	}
+	if _, ok := e.fake.WaitFor(e.since, 10*time.Second, func(c faketg.Call) bool { return isMenu(c) && c.Failed }); !ok {
+		t.Fatal("menu button was not tried")
+	}
+	if _, ok := e.fake.WaitFor(e.since, 20*time.Second, func(c faketg.Call) bool { return isMenu(c) && !c.Failed }); !ok {
+		t.Fatal("failed menu button update was not retried")
+	}
+	if _, ok := e.fake.WaitFor(e.since, 10*time.Second, func(c faketg.Call) bool {
+		return c.Method == "editMessageReplyMarkup" && strings.Contains(fmt.Sprint(c.Params["reply_markup"]), next)
+	}); !ok {
+		t.Fatal("the panel button in the chat was not moved to the new link")
 	}
 }

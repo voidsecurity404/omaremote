@@ -102,6 +102,9 @@ on('Network.loadingFailed', p => { if (!p.canceled && p.type !== 'WebSocket') pr
 on('Fetch.requestPaused', async p => {
   if (/telegram\.org/.test(p.request.url)) {
     await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }], body: Buffer.from(stub()).toString('base64') })
+  } else if (p.request.url.startsWith(url)) {
+    // The app itself, served through the tunnel (TUNNEL=1).
+    await send('Fetch.continueRequest', { requestId: p.requestId })
   } else {
     problems.push('unexpected external request: ' + p.request.url)
     await send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'BlockedByClient' })
@@ -342,7 +345,7 @@ await step('files: download makes a one-time link via Telegram.downloadFile', as
   await waitFor(hasText('e2e-download.txt', '.file-list'), 'test file listed', 10000)
   await click('e2e-download.txt', '.file')
   await click('Download', '.sheet button')
-  const calls = await waitFor(`(window.__tgCalls || []).filter(c => c[0] === 'download')`, 'downloadFile call')
+  const calls = await waitFor(`(c => c.length ? c : null)((window.__tgCalls || []).filter(c => c[0] === 'download'))`, 'downloadFile call', 10000)
   const [, link, name] = calls[0]
   if (name !== 'e2e-download.txt') throw new Error('file name ' + name)
   const body = await (await fetch(link)).text()
@@ -466,7 +469,8 @@ await step('Russian: switch, every page fully translated', async () => {
 await step('the language picker has only Russian and English; back to English', async () => {
   await tab(dicts.ru['tab.more'])
   await click(dicts.ru['page.settings'], '.row-click')
-  const options = await evaluate(`[...document.querySelectorAll('.segmented')][0] ? [...[...document.querySelectorAll('.segmented')][0].querySelectorAll('button')].map(b => b.textContent.trim()) : []`)
+  // The settings load over the network first: wait for the picker.
+  const options = await waitFor(`(s => s ? [...s.querySelectorAll('button')].map(b => b.textContent.trim()) : null)(document.querySelector('.segmented'))`, 'language picker', 10000)
   if (JSON.stringify(options) !== JSON.stringify(['Русский', 'English'])) throw new Error('language options ' + JSON.stringify(options))
   await shot('settings-languages')
   await evaluate('window.__back && window.__back()')

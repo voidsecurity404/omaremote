@@ -39,11 +39,19 @@ type Bot struct {
 	awaitPIN  *pendingAction
 	strangers map[int64]time.Time
 	shots     map[string]shot
-	menuURL   string
+	// The chat menu button: menuWant is the link it should open, menuSent
+	// the one Telegram last accepted (menuOK). menuLoop applies menuWant in
+	// order and retries until Telegram takes it.
+	menuWant string
+	menuSent string
+	menuOK   bool
+	menuKick chan struct{}
 	// panelWaiting: the admin asked for the panel before the link was ready.
 	panelWaiting bool
-	sem          chan struct{}
-	ctx          context.Context
+	// panelMu serialises the file of panel messages (panel.go).
+	panelMu sync.Mutex
+	sem     chan struct{}
+	ctx     context.Context
 }
 
 type pendingAction struct {
@@ -67,7 +75,7 @@ func New(host core.Host, token, apiBase string, adminID int64, log *slog.Logger)
 	return &Bot{
 		host: host, c: tg.New(token, apiBase), admin: adminID, log: log,
 		cwd: home, pending: map[string]pendingAction{}, strangers: map[int64]time.Time{},
-		shots: map[string]shot{}, sem: make(chan struct{}, 6),
+		shots: map[string]shot{}, sem: make(chan struct{}, 6), menuKick: make(chan struct{}, 1),
 	}
 }
 
@@ -81,6 +89,7 @@ func (b *Bot) t(key string, args ...any) string { return i18n.T(b.lang(), key, a
 // Run polls until ctx ends or the token is rejected.
 func (b *Bot) Run(ctx context.Context, onState StateFunc) error {
 	b.ctx = ctx
+	go b.menuLoop(ctx)
 	onState(core.BotStarting, "", "")
 	backoff := time.Second
 	for {
@@ -208,37 +217,98 @@ func (b *Bot) setupMenu(ctx context.Context) {
 	b.UpdateMenuButton(b.host.WebAppURL())
 }
 
-// UpdateMenuButton points the chat menu button at url ("" resets it).
+// UpdateMenuButton asks for the chat menu button to open url ("" resets
+// it). It returns at once; menuLoop sends the latest wish.
 func (b *Bot) UpdateMenuButton(url string) {
 	b.mu.Lock()
-	if b.menuURL == url && url != "" {
+	b.menuWant = url
+	b.mu.Unlock()
+	select {
+	case b.menuKick <- struct{}{}:
+	default:
+	}
+}
+
+// menuLoop keeps the menu button on the current link. Updates come from
+// several goroutines (tunnel up, tunnel down, settings): one loop applies
+// only the newest, so an old link can never land after a new one, and a
+// failed request (no network yet at boot, a DNS hiccup when the tunnel
+// restarts) is retried instead of leaving the button on a dead link.
+func (b *Bot) menuLoop(ctx context.Context) {
+	const maxBackoff = 2 * time.Minute
+	backoff := 5 * time.Second
+	var retry <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-b.menuKick:
+		case <-retry:
+		}
+		retry = nil
+		b.mu.Lock()
+		url := b.menuWant
+		done := b.menuOK && b.menuSent == url
 		b.mu.Unlock()
-		return
+		if done {
+			continue
+		}
+		rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		err := b.c.SetMenuButton(rctx, b.admin, b.t("menu.button"), url)
+		cancel()
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			b.log.Warn("setChatMenuButton failed; retrying", "err", err, "in", backoff)
+			b.mu.Lock()
+			b.menuOK = false
+			b.mu.Unlock()
+			retry = time.After(backoff)
+			backoff = min(backoff*2, maxBackoff)
+			continue
+		}
+		backoff = 5 * time.Second
+		b.mu.Lock()
+		b.menuSent, b.menuOK = url, true
+		waiting := b.panelWaiting && url != ""
+		if waiting {
+			b.panelWaiting = false
+		}
+		stale := b.menuWant != url
+		b.mu.Unlock()
+		if url != "" {
+			pctx, cancel := context.WithTimeout(ctx, time.Minute)
+			b.movePanelButtons(pctx, url)
+			if waiting {
+				b.panelMessage(pctx, url)
+			}
+			cancel()
+		}
+		if stale {
+			// A newer link arrived while this one was being sent.
+			select {
+			case b.menuKick <- struct{}{}:
+			default:
+			}
+		}
 	}
-	b.menuURL = url
-	b.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := b.c.SetMenuButton(ctx, b.admin, b.t("menu.button"), url); err != nil {
-		b.log.Warn("setChatMenuButton failed", "err", err)
-	}
-	if url == "" {
-		return
-	}
+}
+
+// resendMenu makes the next update send the button even if it looks
+// unchanged (its label follows the language).
+func (b *Bot) resendMenu() {
 	b.mu.Lock()
-	waiting := b.panelWaiting
-	b.panelWaiting = false
+	b.menuOK = false
 	b.mu.Unlock()
-	if waiting {
-		b.panelMessage(ctx, url)
-	}
+	b.UpdateMenuButton(b.host.WebAppURL())
 }
 
 // RefreshMenu re-applies the command list and menu button after a settings
 // change (chat controls, language).
 func (b *Bot) RefreshMenu() {
 	b.mu.Lock()
-	b.menuURL = ""
+	b.menuOK = false
 	b.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(b.bg(), 30*time.Second)

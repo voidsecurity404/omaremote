@@ -3,6 +3,7 @@
 #   make            build the WebApp and the binary into ./bin
 #   make test       Go unit + integration tests and plugin model tests
 #   make e2e        click-through tests: WebApp in headless Chromium, bar widget in Quickshell
+#   make e2e-tunnel the WebApp click-through again, through a real cloudflared tunnel
 #   make tunnel     live check of the WebApp through a real cloudflared tunnel
 #   make install    install for the current user and start the service
 #   make uninstall  stop and remove it (keeps your settings)
@@ -16,7 +17,7 @@ LDFLAGS := -s -w -X omaremote/internal/version.Version=$(VERSION) -X omaremote/i
 
 PLUGIN_REPO ?= ../omaremote-omarchy-plugin
 
-.PHONY: all build webapp binary test e2e tunnel install uninstall release plugin-repo clean
+.PHONY: all build webapp binary test e2e e2e-tunnel tunnel install uninstall release plugin-repo clean
 
 all: build
 
@@ -36,6 +37,9 @@ test:
 e2e:
 	test/e2e/run.sh
 	test/plugin/run.sh
+
+e2e-tunnel:
+	TUNNEL=1 test/e2e/run.sh
 
 tunnel:
 	test/tunnel/run.sh

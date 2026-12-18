@@ -20,6 +20,7 @@ type Call struct {
 	Params   map[string]any `json:"params"`
 	FileName string         `json:"file_name,omitempty"`
 	FileSize int64          `json:"file_size,omitempty"`
+	Failed   bool           `json:"failed,omitempty"`
 	Time     time.Time      `json:"time"`
 }
 
@@ -36,11 +37,23 @@ type Server struct {
 	nextMsg  int
 	notify   chan struct{}
 	unauthed bool
+	failNext map[string]int
 }
 
 // New returns a fake for token.
 func New(token string) *Server {
 	return &Server{Token: token, BotID: 999000111, BotUser: "omaremote_test_bot", nextUpd: 1, nextMsg: 100, notify: make(chan struct{})}
+}
+
+// FailNext makes the next n calls of method fail with a server error (the
+// call is still recorded, with Failed set).
+func (s *Server) FailNext(method string, n int) {
+	s.mu.Lock()
+	if s.failNext == nil {
+		s.failNext = map[string]int{}
+	}
+	s.failNext[method] = n
+	s.mu.Unlock()
 }
 
 // SetUnauthorized makes every call fail with 401 (a revoked token).
@@ -187,6 +200,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if method == "getUpdates" {
 		s.getUpdates(w, r, call.Params)
+		return
+	}
+	s.mu.Lock()
+	fail := s.failNext[method] > 0
+	if fail {
+		s.failNext[method]--
+	}
+	s.mu.Unlock()
+	if fail {
+		call.Failed = true
+		s.record(call)
+		writeErr(w, 500, "Internal Server Error")
 		return
 	}
 	s.record(call)

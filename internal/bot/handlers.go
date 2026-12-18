@@ -1232,7 +1232,7 @@ func (b *Bot) webapp(ctx context.Context) {
 		b.reply(ctx, b.t("webapp.unavailable", esc(reason)))
 		return
 	}
-	b.reply(ctx, b.t("webapp.open"), kb(row(tg.InlineButton{Text: b.t("btn.webapp"), WebApp: &tg.WebAppInfo{URL: u}})))
+	b.sendPanelButton(ctx, b.t("webapp.open"), u)
 }
 
 func (b *Bot) showLog(ctx context.Context, editID int) {
@@ -1320,10 +1320,7 @@ func (b *Bot) setLanguage(ctx context.Context, lang string, msgID int) {
 	ctx2, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = b.c.SetMyCommands(ctx2, b.admin, b.commands(), "")
-	b.mu.Lock()
-	b.menuURL = ""
-	b.mu.Unlock()
-	b.UpdateMenuButton(b.host.WebAppURL())
+	b.resendMenu()
 	b.host.Changed()
 	if msgID != 0 {
 		b.settings(ctx, msgID)

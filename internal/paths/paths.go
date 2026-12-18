@@ -42,7 +42,7 @@ func ConfigDir() string {
 	return xdg("XDG_CONFIG_HOME", ".config")
 }
 
-// StateDir holds the audit log.
+// StateDir holds the audit log and the ids of panel messages in the chat.
 func StateDir() string {
 	if p, ok := override("state"); ok {
 		return p

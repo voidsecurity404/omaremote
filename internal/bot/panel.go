@@ -2,9 +2,14 @@ package bot
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"omaremote/internal/i18n"
+	"omaremote/internal/paths"
 	"omaremote/internal/tg"
 )
 
@@ -68,8 +73,109 @@ func (b *Bot) openPanel(ctx context.Context, dropKeyboard bool) {
 }
 
 func (b *Bot) panelMessage(ctx context.Context, url string) {
-	b.reply(ctx, b.t("panel.intro", esc(b.deviceName())),
-		kb(row(tg.InlineButton{Text: b.t("btn.webapp"), WebApp: &tg.WebAppInfo{URL: url}})))
+	b.sendPanelButton(ctx, b.t("panel.intro", esc(b.deviceName())), url)
+}
+
+// panelButton is the keyboard of a message whose only button opens the panel.
+func (b *Bot) panelButton(url string) *tg.InlineKeyboard {
+	return kb(row(tg.InlineButton{Text: b.t("btn.webapp"), WebApp: &tg.WebAppInfo{URL: url}}))
+}
+
+// sendPanelButton sends text with the button that opens the panel, and
+// remembers the message so its button can follow the link when it changes.
+func (b *Bot) sendPanelButton(ctx context.Context, text, url string) {
+	if m := b.reply(ctx, text, b.panelButton(url)); m != nil && m.MessageID != 0 {
+		b.rememberPanelMessage(m.MessageID, url)
+	}
+}
+
+// A quick tunnel gets a new name every time it starts, so the panel buttons
+// already in the chat would open a dead link after a restart. Their message
+// ids are kept on disk, and their buttons are moved to each new link.
+
+const maxPanelMessages = 8
+
+type panelMessages struct {
+	URL string `json:"url"`
+	IDs []int  `json:"ids"`
+}
+
+func panelMessagesFile() string { return filepath.Join(paths.StateDir(), "panel-messages.json") }
+
+func (b *Bot) loadPanelMessages() panelMessages {
+	var pm panelMessages
+	if data, err := os.ReadFile(panelMessagesFile()); err == nil {
+		_ = json.Unmarshal(data, &pm)
+	}
+	return pm
+}
+
+func (b *Bot) savePanelMessages(pm panelMessages) {
+	if err := paths.EnsureDir(paths.StateDir()); err != nil {
+		return
+	}
+	data, _ := json.Marshal(pm)
+	tmp := panelMessagesFile() + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, panelMessagesFile())
+}
+
+func (b *Bot) rememberPanelMessage(id int, url string) {
+	b.panelMu.Lock()
+	defer b.panelMu.Unlock()
+	pm := b.loadPanelMessages()
+	ids := []int{id}
+	for _, old := range pm.IDs {
+		if old != id && len(ids) < maxPanelMessages {
+			ids = append(ids, old)
+		}
+	}
+	// The other buttons point at pm.URL; keep that so a later move still
+	// covers them (moving is a no-op for buttons already on the new link).
+	if pm.URL == "" {
+		pm.URL = url
+	}
+	pm.IDs = ids
+	b.savePanelMessages(pm)
+}
+
+// movePanelButtons points the remembered panel buttons at url.
+func (b *Bot) movePanelButtons(ctx context.Context, url string) {
+	if url == "" {
+		return
+	}
+	b.panelMu.Lock()
+	defer b.panelMu.Unlock()
+	pm := b.loadPanelMessages()
+	if pm.URL == url || len(pm.IDs) == 0 {
+		if pm.URL != url {
+			pm.URL = url
+			b.savePanelMessages(pm)
+		}
+		return
+	}
+	keep := pm.IDs[:0]
+	for _, id := range pm.IDs {
+		err := b.c.EditReplyMarkup(ctx, b.admin, id, b.panelButton(url))
+		var ae *tg.APIError
+		if errors.As(err, &ae) && gone(ae.Description) {
+			continue // deleted by the admin, or too old to edit
+		}
+		if err != nil && ctx.Err() != nil {
+			return // try again with the next link change
+		}
+		keep = append(keep, id)
+	}
+	pm.URL, pm.IDs = url, keep
+	b.savePanelMessages(pm)
+}
+
+// gone reports whether Telegram says a message can no longer be edited.
+func gone(desc string) bool {
+	d := strings.ToLower(desc)
+	return strings.Contains(d, "not found") || strings.Contains(d, "can't be edited") || strings.Contains(d, "message_id_invalid")
 }
 
 // dropReplyKeyboard removes a persistent reply keyboard. Telegram removes one

@@ -38,8 +38,16 @@ func (s *Server) wsAuth(w http.ResponseWriter, r *http.Request, needElevation bo
 		writeErr(w, http.StatusForbidden, "elevation_required", s.t("err.confirm"))
 		return nil, sess, false
 	}
-	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"omaremote"}})
+	// The tunnel rewrites Host to the local listen address, while the phone's
+	// Origin is the public tunnel host: without naming that host here the
+	// library's same-origin check refuses every browser WebSocket (403) and
+	// the terminal and live screen never connect.
+	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		Subprotocols:   []string{"omaremote"},
+		OriginPatterns: s.publicHosts(),
+	})
 	if err != nil {
+		s.log.Warn("websocket refused", "path", strings.TrimPrefix(r.URL.Path, s.prefix), "origin", r.Header.Get("Origin"), "err", err)
 		return nil, sess, false
 	}
 	untrack, ok := s.track(c)

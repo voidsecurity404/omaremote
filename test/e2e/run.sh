@@ -4,9 +4,13 @@
 #
 #   test/e2e/run.sh            # artifacts in a temp dir
 #   OUT=/some/dir test/e2e/run.sh
+#   TUNNEL=1 test/e2e/run.sh   # the same clicks through a real cloudflared
+#                              # quick tunnel, as a phone sees the WebApp
 #
-# Nothing is exposed to the internet: no tunnel runs and the WebApp listens on
-# 127.0.0.1 only. The test never presses power, panic, input or clipboard
+# Without TUNNEL nothing is exposed to the internet: no tunnel runs and the
+# WebApp listens on 127.0.0.1 only. With TUNNEL=1 the throwaway test daemon
+# (its own temp home, fake Telegram) is reachable at a random
+# trycloudflare.com name for the length of the run. The test never presses power, panic, input or clipboard
 # buttons, so it is safe to run on your own desktop.
 set -euo pipefail
 
@@ -29,13 +33,39 @@ export OMAREMOTE_HOME="$OUT/home"
 rm -rf "$OMAREMOTE_HOME" "$OUT/chrome" "$OUT/shots"
 mkdir -p "$OMAREMOTE_HOME/config"
 chmod 700 "$OMAREMOTE_HOME" "$OMAREMOTE_HOME/config"
+pids=()
+cleanup() {
+  for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
+  wait 2>/dev/null || true
+}
+trap cleanup EXIT
+
+# The tunnel rewrites Host to the local address, like the daemon's own
+# cloudflared does, so the browser's Origin and the server's Host differ.
+PUBLIC_URL="https://127.0.0.1:1"
+APP_URL="http://127.0.0.1:$WEBPORT/$SECRET/"
+if [[ ${TUNNEL:-0} == 1 ]]; then
+  command -v cloudflared >/dev/null || { echo "cloudflared is not installed" >&2; exit 2; }
+  cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$WEBPORT" --http-host-header "127.0.0.1:$WEBPORT" >"$OUT/cloudflared.log" 2>&1 &
+  pids+=($!)
+  PUBLIC_URL=""
+  for _ in $(seq 1 60); do
+    PUBLIC_URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$OUT/cloudflared.log" | head -1 || true)
+    [[ -n $PUBLIC_URL ]] && break
+    sleep 1
+  done
+  [[ -n $PUBLIC_URL ]] || { echo "cloudflared gave no tunnel name" >&2; tail -5 "$OUT/cloudflared.log" >&2; exit 1; }
+  APP_URL="$PUBLIC_URL/$SECRET/"
+  echo "tunnel: $PUBLIC_URL"
+fi
+
 cat > "$OMAREMOTE_HOME/config/config.json" <<EOF
 {
   "admin_id": $ADMIN,
   "language": "en",
   "autostart": true,
   "telegram_api": "http://127.0.0.1:$TGPORT",
-  "tunnel": {"provider": "manual", "public_url": "https://127.0.0.1:1", "listen_addr": "127.0.0.1:$WEBPORT"},
+  "tunnel": {"provider": "manual", "public_url": "$PUBLIC_URL", "listen_addr": "127.0.0.1:$WEBPORT"},
   "alerts": {"online": true, "power": false, "battery": false, "temperature": false, "disk": false, "unauthorized": true, "forward_notifications": false},
   "privacy": {"notify_local_sessions": false, "notify_local_capture": false},
   "files": {"upload_dir": "$OUT/uploads"}
@@ -45,13 +75,6 @@ cat > "$OMAREMOTE_HOME/config/secrets.json" <<EOF
 {"bot_token": "$TOKEN", "path_secret": "$SECRET"}
 EOF
 chmod 600 "$OMAREMOTE_HOME/config/"*.json
-
-pids=()
-cleanup() {
-  for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
-  wait 2>/dev/null || true
-}
-trap cleanup EXIT
 
 "$OUT/faketg" -addr "127.0.0.1:$TGPORT" -token "$TOKEN" >"$OUT/faketg.log" 2>&1 &
 pids+=($!)
@@ -63,6 +86,13 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 curl -fsS "http://127.0.0.1:$WEBPORT/$SECRET/healthz" >/dev/null
+if [[ ${TUNNEL:-0} == 1 ]]; then
+  for _ in $(seq 1 60); do
+    curl -fsS "${APP_URL}healthz" >/dev/null 2>&1 && break
+    sleep 2
+  done
+  curl -fsS "${APP_URL}healthz" >/dev/null
+fi
 
 "$CHROME" --headless=new --remote-debugging-port="$CDPPORT" --user-data-dir="$OUT/chrome" \
   --no-first-run --no-default-browser-check --disable-gpu --disable-extensions \
@@ -76,7 +106,7 @@ done
 
 status=0
 node "$ROOT/test/e2e/webapp.mjs" \
-  --url "http://127.0.0.1:$WEBPORT/$SECRET/" --token "$TOKEN" --admin "$ADMIN" \
+  --url "$APP_URL" --token "$TOKEN" --admin "$ADMIN" \
   --cdp "$CDPPORT" --tg "http://127.0.0.1:$TGPORT" --out "$OUT/shots" --home "$OUT" || status=$?
 
 echo "artifacts: $OUT"
