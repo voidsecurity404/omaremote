@@ -197,7 +197,12 @@ func (s *Server) handleFileTelegram(w http.ResponseWriter, r *http.Request) {
 		err = i18n.Err("err.folder_download")
 	}
 	if err == nil {
-		caption := "📄 <code>" + html.EscapeString(p) + "</code>"
+		// Captions are limited to 1024 characters.
+		shown := p
+		if r := []rune(shown); len(r) > 600 {
+			shown = "…" + string(r[len(r)-600:])
+		}
+		caption := "📄 <code>" + html.EscapeString(shown) + "</code>"
 		err = n.SendFile(p, caption)
 	}
 	s.audit("files.telegram", p, err)

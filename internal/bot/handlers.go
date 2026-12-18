@@ -841,18 +841,22 @@ func (b *Bot) listDir(ctx context.Context, p string) {
 		return
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "📁 <code>%s</code>\n", esc(l.Path))
+	fmt.Fprintf(&sb, "📁 <code>%s</code>\n", esc(trimTo(l.Path, 300)))
 	shown := 0
 	for _, e := range l.Entries {
-		if shown >= 60 {
+		var line string
+		if e.IsDir {
+			line = fmt.Sprintf("📂 %s/\n", esc(trimTo(e.Name, 80)))
+		} else {
+			line = fmt.Sprintf("📄 %s <i>%s</i>\n", esc(trimTo(e.Name, 80)), humanSize(e.Size))
+		}
+		// Telegram refuses a message over 4096 characters: long names could
+		// push 60 lines past it, and then nothing at all would arrive.
+		if shown >= 60 || sb.Len()+len(line) > 3500 {
 			fmt.Fprintf(&sb, b.t("files.more")+"\n", len(l.Entries)-shown)
 			break
 		}
-		if e.IsDir {
-			fmt.Fprintf(&sb, "📂 %s/\n", esc(e.Name))
-		} else {
-			fmt.Fprintf(&sb, "📄 %s <i>%s</i>\n", esc(e.Name), humanSize(e.Size))
-		}
+		sb.WriteString(line)
 		shown++
 	}
 	if len(l.Entries) == 0 {
@@ -895,14 +899,14 @@ func (b *Bot) getFile(ctx context.Context, p string) {
 		} else {
 			zipPath = tmp.Name()
 		}
-		err = b.SendFile(zipPath, "📦 <code>"+esc(path)+"</code>")
+		err = b.SendFile(zipPath, "📦 <code>"+esc(trimTo(path, 600))+"</code>")
 		b.audit("files.get", path+" (zip)", err)
 		if err != nil {
 			b.fail(ctx, err)
 		}
 		return
 	}
-	err = b.SendFile(path, "📄 <code>"+esc(path)+"</code>")
+	err = b.SendFile(path, "📄 <code>"+esc(trimTo(path, 600))+"</code>")
 	b.audit("files.get", path, err)
 	if err != nil {
 		b.fail(ctx, err)
@@ -1127,7 +1131,13 @@ func (b *Bot) omarchyMenu(ctx context.Context, editID int) {
 		if th == st.Theme {
 			label = "• " + th
 		}
-		r = append(r, btn(trimTo(label, 18), fmt.Sprintf("om:th:%d", i)))
+		// By name when it fits Telegram's 64-byte button data, so a theme
+		// added or removed since the menu was shown cannot shift the choice.
+		data := "om:tn:" + th
+		if len(data) > 64 {
+			data = fmt.Sprintf("om:th:%d", i)
+		}
+		r = append(r, btn(trimTo(label, 18), data))
 		if len(r) == 3 {
 			rows = append(rows, r)
 			r = nil
@@ -1154,6 +1164,9 @@ func (b *Bot) omarchyAction(ctx context.Context, arg string, msgID int) {
 		err = omarchy.NextBackground(ctx)
 	case strings.HasPrefix(arg, "pp:"):
 		err = omarchy.SetPowerProfile(ctx, strings.TrimPrefix(arg, "pp:"))
+	case strings.HasPrefix(arg, "tn:"):
+		_ = b.c.SendChatAction(ctx, b.admin, "typing")
+		err = omarchy.SetTheme(ctx, strings.TrimPrefix(arg, "tn:"))
 	case strings.HasPrefix(arg, "th:"):
 		i, _ := strconv.Atoi(strings.TrimPrefix(arg, "th:"))
 		if i < 0 || i >= len(st.Themes) {

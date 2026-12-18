@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"omaremote/internal/auth"
@@ -66,7 +67,11 @@ func cmdArgs(text string) (string, string) {
 	if !strings.HasPrefix(text, "/") {
 		return "", text
 	}
-	cmd, rest, _ := strings.Cut(text[1:], " ")
+	// Any whitespace ends the command: "/sh\nls" is /sh with "ls".
+	cmd, rest := text[1:], ""
+	if i := strings.IndexFunc(cmd, unicode.IsSpace); i >= 0 {
+		cmd, rest = cmd[:i], cmd[i:]
+	}
 	if at := strings.IndexByte(cmd, '@'); at >= 0 {
 		cmd = cmd[:at]
 	}

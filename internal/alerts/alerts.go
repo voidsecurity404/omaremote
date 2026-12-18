@@ -6,11 +6,13 @@ package alerts
 import (
 	"context"
 	"fmt"
+	"html"
 	"log/slog"
 	"os"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/godbus/dbus/v5"
 
@@ -101,7 +103,7 @@ func (w *Watcher) check(ctx context.Context) {
 			// Sustained for two checks, at most every 30 minutes.
 			if time.Since(w.hotSince) >= 55*time.Second && time.Since(w.lastTemp) > 30*time.Minute {
 				w.lastTemp = time.Now()
-				go w.send(w.t("alert.temp", t.Label, fmt.Sprintf("%.0f", t.Celsius)))
+				go w.send(w.t("alert.temp", esc(trim(t.Label, 60)), fmt.Sprintf("%.0f", t.Celsius)))
 			}
 		} else {
 			w.hotSince = time.Time{}
@@ -112,7 +114,7 @@ func (w *Watcher) check(ctx context.Context) {
 			if d.Percent >= float64(cfg.DiskThreshold) {
 				if time.Since(w.diskAlerted[d.Mount]) > 12*time.Hour {
 					w.diskAlerted[d.Mount] = time.Now()
-					go w.send(w.t("alert.disk", d.Mount, fmt.Sprintf("%.0f", d.Percent)))
+					go w.send(w.t("alert.disk", esc(trim(d.Mount, 200)), fmt.Sprintf("%.0f", d.Percent)))
 				}
 			}
 		}
@@ -181,7 +183,7 @@ func (w *Watcher) logindLoop(ctx context.Context) error {
 			case "org.freedesktop.login1.Manager.PrepareForSleep":
 				if starting {
 					if alerts {
-						w.sendWithin(w.t("alert.sleep", host), 3*time.Second)
+						w.sendWithin(w.t("alert.sleep", esc(host)), 3*time.Second)
 					}
 					if lock != nil {
 						lock.Close()
@@ -191,16 +193,13 @@ func (w *Watcher) logindLoop(ctx context.Context) error {
 					lock = inhibit()
 					if alerts {
 						// The network needs a moment after resume.
-						go func() {
-							time.Sleep(8 * time.Second)
-							w.send(w.t("alert.wake", host))
-						}()
+						go w.sendRetry(ctx, w.t("alert.wake", esc(host)), 8*time.Second)
 					}
 				}
 			case "org.freedesktop.login1.Manager.PrepareForShutdown":
 				if starting {
 					if alerts {
-						w.sendWithin(w.t("alert.shutdown", host), 3*time.Second)
+						w.sendWithin(w.t("alert.shutdown", esc(host)), 3*time.Second)
 					}
 					if lock != nil {
 						lock.Close()
@@ -211,6 +210,30 @@ func (w *Watcher) logindLoop(ctx context.Context) error {
 				}
 			}
 		}
+	}
+}
+
+// sendRetry sends text after wait, retrying for a few minutes: after a
+// resume the network (Wi-Fi, DNS) often comes back later than the machine.
+func (w *Watcher) sendRetry(ctx context.Context, text string, wait time.Duration) {
+	delay := wait
+	for attempt := 0; attempt < 8; attempt++ {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		n := w.host.Notifier()
+		if n == nil {
+			delay = 15 * time.Second
+			continue
+		}
+		err := n.SendText(text)
+		if err == nil {
+			return
+		}
+		w.log.Warn("alert not delivered yet; retrying", "err", err)
+		delay = min(delay*2, time.Minute)
 	}
 }
 
@@ -312,17 +335,21 @@ func (w *Watcher) allowNotification() bool {
 	return true
 }
 
+// trim keeps at most n bytes without cutting a character in half: Telegram
+// refuses text that is not valid UTF-8 (any Cyrillic text cut mid-letter).
 func trim(s string, n int) string {
-	if len(s) > n {
-		return s[:n] + "…"
+	s = strings.ToValidUTF8(s, "")
+	if len(s) <= n {
+		return s
 	}
-	return s
+	s = s[:n]
+	for len(s) > 0 && !utf8.ValidString(s) {
+		s = s[:len(s)-1]
+	}
+	return s + "…"
 }
 
-func esc(s string) string {
-	r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
-	return r.Replace(s)
-}
+func esc(s string) string { return html.EscapeString(s) }
 
 func stripTags(s string) string {
 	var b strings.Builder

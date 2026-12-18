@@ -329,10 +329,18 @@ func TestBotEndToEnd(t *testing.T) {
 			"text": "/sh id",
 		}})
 		time.Sleep(700 * time.Millisecond)
+		left := false
 		for _, c := range e.fake.Calls(mark) {
-			if chatID(c) == -100123 {
-				t.Fatal("bot answered in a group")
+			if chatID(c) != -100123 {
+				continue
 			}
+			if c.Method != "leaveChat" {
+				t.Fatalf("bot answered in a group: %s", c.Method)
+			}
+			left = true
+		}
+		if !left {
+			t.Fatal("bot stayed in a group someone added it to")
 		}
 	})
 
@@ -374,6 +382,16 @@ func TestBotEndToEnd(t *testing.T) {
 		e.since = e.fake.LastSeq()
 		e.fake.Text(admin, "/sh echo omr-$((40+2))")
 		e.sent(admin, "omr-42", 10*time.Second)
+		// Messages run in the order they were sent: a cd lands before the
+		// command typed right after it.
+		dir := t.TempDir()
+		e.since = e.fake.LastSeq()
+		e.fake.Text(admin, "/sh cd "+dir)
+		e.fake.Text(admin, "/sh pwd")
+		pwd := e.sent(admin, "<pre>", 10*time.Second)
+		if !strings.Contains(fmt.Sprint(pwd.Params["text"]), dir) {
+			t.Fatalf("pwd after cd ran in the wrong directory: %v", pwd.Params["text"])
+		}
 		// Shell mode ends when the chat locks; a PIN sent with nothing waiting
 		// for it unlocks the chat, is deleted, and never reaches the shell.
 		e.fake.Text(admin, "/sh")

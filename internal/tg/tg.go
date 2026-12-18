@@ -425,6 +425,11 @@ func (c *Client) EditReplyMarkup(ctx context.Context, chatID int64, msgID int, m
 	return err
 }
 
+// LeaveChat makes the bot leave a group or channel.
+func (c *Client) LeaveChat(ctx context.Context, chatID int64) error {
+	return c.Call(ctx, "leaveChat", map[string]any{"chat_id": chatID}, nil)
+}
+
 // DeleteMessage removes a message.
 func (c *Client) DeleteMessage(ctx context.Context, chatID int64, msgID int) error {
 	return c.Call(ctx, "deleteMessage", map[string]any{"chat_id": chatID, "message_id": msgID}, nil)

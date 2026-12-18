@@ -116,6 +116,13 @@ func (b *Bot) Run(ctx context.Context, onState StateFunc) error {
 	onState(core.BotOnline, b.me.Username, "")
 	b.log.Info("bot online", "username", b.me.Username)
 
+	// Messages are handled one at a time, in the order they were sent: a
+	// shell "cd" must land before the command typed after it, and a PIN
+	// before what it unlocks. Button presses run alongside, so "Stop" works
+	// while a long command holds the message queue.
+	msgs := make(chan tg.Update, 64)
+	go b.messageWorker(ctx, msgs)
+
 	var offset int64
 	backoff = time.Second
 	conflictSince := time.Time{}
@@ -154,6 +161,14 @@ func (b *Bot) Run(ctx context.Context, onState StateFunc) error {
 				offset = u.UpdateID + 1
 			}
 			u := u
+			if u.Message != nil {
+				select {
+				case msgs <- u:
+				case <-ctx.Done():
+					return nil
+				}
+				continue
+			}
 			select {
 			case b.sem <- struct{}{}:
 			case <-ctx.Done():
@@ -161,17 +176,34 @@ func (b *Bot) Run(ctx context.Context, onState StateFunc) error {
 			}
 			go func() {
 				defer func() { <-b.sem }()
-				defer func() {
-					if r := recover(); r != nil {
-						b.log.Error("handler panic", "panic", r)
-					}
-				}()
-				b.handle(ctx, u)
+				b.safeHandle(ctx, u)
 			}()
 		}
 		b.gc()
 	}
 	return nil
+}
+
+// messageWorker handles the admin's messages in order.
+func (b *Bot) messageWorker(ctx context.Context, msgs <-chan tg.Update) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case u := <-msgs:
+			b.safeHandle(ctx, u)
+		}
+	}
+}
+
+// safeHandle handles one update; a panic is logged, not fatal.
+func (b *Bot) safeHandle(ctx context.Context, u tg.Update) {
+	defer func() {
+		if r := recover(); r != nil {
+			b.log.Error("handler panic", "panic", r)
+		}
+	}()
+	b.handle(ctx, u)
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {
@@ -356,6 +388,15 @@ func (b *Bot) stranger(from *tg.User, chat tg.Chat, text string) {
 	if who == "" {
 		who = "?"
 	}
+	// The bot only ever works in the admin's private chat: leave any group
+	// or channel someone added it to.
+	if chat.ID != 0 && chat.Type != "" && chat.Type != "private" {
+		go func() {
+			ctx, cancel := context.WithTimeout(b.bg(), 15*time.Second)
+			defer cancel()
+			_ = b.c.LeaveChat(ctx, chat.ID)
+		}()
+	}
 	detail := fmt.Sprintf("%s id=%d chat=%s:%d", who, id, chat.Type, chat.ID)
 	b.host.Audit().Add(audit.Entry{Source: audit.SourceBot, Action: "unauthorized", Detail: detail + " " + text, OK: false, User: id})
 	b.mu.Lock()
@@ -509,6 +550,11 @@ func (b *Bot) checkPIN(ctx context.Context, m *tg.Message) bool {
 		b.mu.Lock()
 		b.awaitPIN = nil
 		b.mu.Unlock()
+		return false
+	}
+	// A PIN is 4–12 digits. Anything else (a file, a photo, words) is not a
+	// guess: it is neither deleted nor counted against the PIN limit.
+	if !looksLikePIN(text) {
 		return false
 	}
 	// The PIN never stays in the chat history.
