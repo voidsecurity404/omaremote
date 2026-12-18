@@ -151,7 +151,7 @@ func moveCursor(ctx context.Context, output string, x, y float64) error {
 	}
 	lx := m.X + int(x*float64(m.Width)/scale)
 	ly := m.Y + int(y*float64(m.Height)/scale)
-	return hypr.Dispatch(ctx, "movecursor", fmt.Sprintf("%d %d", lx, ly))
+	return hypr.MoveCursor(ctx, lx, ly)
 }
 
 func click(ctx context.Context, button string) error {

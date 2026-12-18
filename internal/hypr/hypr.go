@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"omaremote/internal/desktop"
@@ -59,7 +60,9 @@ func getJSON(ctx context.Context, what string, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-// Dispatch runs a Hyprland dispatcher and reports its error text.
+// Dispatch runs a Hyprland dispatcher in the classic syntax
+// ("movecursor 10 20") and reports its error text. Hyprland 0.57 and later
+// read dispatch requests as Lua instead; the helpers below speak both.
 func Dispatch(ctx context.Context, dispatcher string, args string) error {
 	if !dispatcherRe.MatchString(dispatcher) {
 		return fmt.Errorf("invalid dispatcher %q", dispatcher)
@@ -67,7 +70,11 @@ func Dispatch(ctx context.Context, dispatcher string, args string) error {
 	if strings.ContainsAny(args, "\n\r") {
 		return errors.New("invalid dispatcher argument")
 	}
-	b, err := Request(ctx, strings.TrimSpace("dispatch "+dispatcher+" "+args))
+	return send(ctx, strings.TrimSpace("dispatch "+dispatcher+" "+args))
+}
+
+func send(ctx context.Context, req string) error {
+	b, err := Request(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -75,6 +82,70 @@ func Dispatch(ctx context.Context, dispatcher string, args string) error {
 		return errors.New(s)
 	}
 	return nil
+}
+
+// Dispatch syntax of the running Hyprland, learned on first use.
+const (
+	syntaxUnknown int32 = iota
+	syntaxClassic
+	syntaxLua
+)
+
+var syntax atomic.Int32
+
+// isLuaRefusal reports whether Hyprland read a classic dispatch as Lua and
+// could not parse it: `[string "return hl.dispatch(movecursor 1 2)"]:1:
+// ')' expected near '1'`. Such a request never runs anything.
+func isLuaRefusal(err error) bool {
+	if err == nil {
+		return false
+	}
+	m := err.Error()
+	return strings.Contains(m, "hl.dispatch") || strings.Contains(m, "hl.dsp")
+}
+
+// dispatch runs one action: classic is the old "name args" form, lua the
+// hl.dsp expression for Hyprland 0.57+. The syntax that works is
+// remembered, so later calls go straight to it.
+func dispatch(ctx context.Context, classicName, classicArgs, lua string) error {
+	if syntax.Load() == syntaxLua {
+		return send(ctx, "dispatch "+lua)
+	}
+	err := Dispatch(ctx, classicName, classicArgs)
+	if isLuaRefusal(err) {
+		syntax.Store(syntaxLua)
+		return send(ctx, "dispatch "+lua)
+	}
+	if err == nil {
+		syntax.Store(syntaxClassic)
+	}
+	return err
+}
+
+// luaString quotes s as a Lua string literal.
+func luaString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\\' || c == '"':
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		case c < 0x20 || c == 0x7f:
+			fmt.Fprintf(&b, "\\%03d", c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// MoveCursor puts the pointer at layout coordinates x, y.
+func MoveCursor(ctx context.Context, x, y int) error {
+	return dispatch(ctx, "movecursor", fmt.Sprintf("%d %d", x, y),
+		fmt.Sprintf("hl.dsp.cursor.move({ x = %d, y = %d })", x, y))
 }
 
 var (
@@ -207,7 +278,8 @@ func FocusWindow(ctx context.Context, address string) error {
 	if !addressRe.MatchString(address) {
 		return errors.New("invalid window address")
 	}
-	return Dispatch(ctx, "focuswindow", "address:"+address)
+	return dispatch(ctx, "focuswindow", "address:"+address,
+		"hl.dsp.focus({ window = "+luaString("address:"+address)+" })")
 }
 
 // CloseWindow asks a window to close.
@@ -215,7 +287,8 @@ func CloseWindow(ctx context.Context, address string) error {
 	if !addressRe.MatchString(address) {
 		return errors.New("invalid window address")
 	}
-	return Dispatch(ctx, "closewindow", "address:"+address)
+	return dispatch(ctx, "closewindow", "address:"+address,
+		"hl.dsp.window.close({ window = "+luaString("address:"+address)+" })")
 }
 
 // KillWindow forcibly kills a window's client.
@@ -223,7 +296,8 @@ func KillWindow(ctx context.Context, address string) error {
 	if !addressRe.MatchString(address) {
 		return errors.New("invalid window address")
 	}
-	return Dispatch(ctx, "killwindow", "address:"+address)
+	return dispatch(ctx, "killwindow", "address:"+address,
+		"hl.dsp.window.kill({ window = "+luaString("address:"+address)+" })")
 }
 
 // SwitchWorkspace changes to workspace n (1..99).
@@ -231,7 +305,8 @@ func SwitchWorkspace(ctx context.Context, n int) error {
 	if n < 1 || n > 99 {
 		return errors.New("workspace must be between 1 and 99")
 	}
-	return Dispatch(ctx, "workspace", fmt.Sprint(n))
+	return dispatch(ctx, "workspace", fmt.Sprint(n),
+		"hl.dsp.focus({ workspace = "+luaString(fmt.Sprint(n))+" })")
 }
 
 // Exec launches a program through Hyprland (inherits the session cleanly).
@@ -243,7 +318,10 @@ func Exec(ctx context.Context, command string) error {
 	if desktop.Has("uwsm-app") {
 		command = "uwsm-app -- " + command
 	}
-	return Dispatch(ctx, "exec", command)
+	if strings.ContainsAny(command, "\n\r") {
+		return errors.New("invalid command")
+	}
+	return dispatch(ctx, "exec", command, "hl.dsp.exec_cmd("+luaString(command)+")")
 }
 
 // Available reports whether Hyprland can be reached.
