@@ -260,6 +260,7 @@ var en = map[string]string{
 	"err.folder_large":       "The folder is larger than %d MB",
 	"err.invalid_path":       "Invalid path",
 	"err.protected_folder":   "This folder cannot be deleted",
+	"err.trash_failed":       "Could not move to the trash: %s",
 	"err.exists":             "%s already exists",
 	"err.no_free_name":       "Could not find a free file name",
 	"err.recording_running":  "A recording is already running",

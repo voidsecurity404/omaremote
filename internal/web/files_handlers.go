@@ -3,11 +3,11 @@ package web
 import (
 	"errors"
 	"fmt"
+	"html"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"omaremote/internal/files"
 	"omaremote/internal/i18n"
@@ -197,7 +197,7 @@ func (s *Server) handleFileTelegram(w http.ResponseWriter, r *http.Request) {
 		err = i18n.Err("err.folder_download")
 	}
 	if err == nil {
-		caption := "📄 <code>" + strings.ReplaceAll(strings.ReplaceAll(p, "<", "&lt;"), ">", "&gt;") + "</code>"
+		caption := "📄 <code>" + html.EscapeString(p) + "</code>"
 		err = n.SendFile(p, caption)
 	}
 	s.audit("files.telegram", p, err)

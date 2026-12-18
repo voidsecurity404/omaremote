@@ -2,7 +2,7 @@ import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { del, elevate, errorText, get, openSocket, post } from '../api'
+import { ApiError, del, elevate, errorText, get, openSocket, post, syncSession } from '../api'
 import { Button, Empty, Spinner } from '../components/ui'
 import { t } from '../i18n'
 import { toast } from '../state'
@@ -124,6 +124,7 @@ function TermView({ id, onExit }: { id: string; onExit: () => void }) {
   const modRef = useRef<'' | 'ctrl' | 'alt'>('')
   const [font, setFont] = useState(() => Number(localStorage.getItem(FONT_KEY)) || 13)
   const reconnect = useRef(0)
+  const reconnectNow = useRef<() => void>(() => {})
   modRef.current = mod
 
   const send = (data: string) => {
@@ -171,23 +172,50 @@ function TermView({ id, onExit }: { id: string; onExit: () => void }) {
     x.onData(d => send(applyMod(d)))
 
     let disposed = false
+    let connecting = false
+    let timer = 0
     const connect = async () => {
-      if (disposed) return
+      if (disposed || connecting) return
+      if (ws.current && ws.current.readyState <= WebSocket.OPEN) return
+      connecting = true
+      clearTimeout(timer)
       setState('connecting')
-      if (!(await elevate())) {
-        setState('closed')
-        return
-      }
       let s: WebSocket
       try {
+        // Renew the token, unlock and refresh elevation first: the socket
+        // handshake cannot do any of that, it is just refused.
+        await syncSession()
+        const list = await get<TermInfo[]>('terminals')
+        if (disposed) return
+        const me = list.find(x => x.id === id)
+        if (!me || me.exited) {
+          // Closed elsewhere, or the computer restarted: nothing to attach to.
+          setState('exited')
+          onExit()
+          return
+        }
+        if (!(await elevate())) {
+          setState('closed')
+          return
+        }
+        if (disposed) return
         s = await openSocket(`ws/terminal/${id}`)
-      } catch {
-        setState('closed')
+      } catch (e) {
+        if (!disposed) {
+          setState('closed')
+          const msg = errorText(e)
+          if (msg) toast(msg, 'err')
+          if (!(e instanceof ApiError && e.code === 'elevation_cancelled')) retry()
+        }
         return
+      } finally {
+        connecting = false
       }
       ws.current = s
       let gotData = false
+      let opened = false
       s.onopen = () => {
+        opened = true
         setState('open')
         reconnect.current = 0
         x.reset()
@@ -200,7 +228,7 @@ function TermView({ id, onExit }: { id: string; onExit: () => void }) {
           const m = JSON.parse(ev.data)
           if (m.t === 'exit') {
             setState('exited')
-            x.write(`\r\n\x1b[90m[${t('term.exited', String(m.code))}]\x1b[0m\r\n`)
+            x.write(`\r\n\x1b[90m[${t('term.exited_code', String(m.code))}]\x1b[0m\r\n`)
             onExit()
           }
           return
@@ -209,17 +237,28 @@ function TermView({ id, onExit }: { id: string; onExit: () => void }) {
         x.write(new Uint8Array(ev.data as ArrayBuffer))
       }
       s.onclose = ev => {
+        if (ws.current === s) ws.current = null
         if (disposed) return
         if (ev.code === 1000 || ev.reason === 'shell exited') {
           setState(prev => (prev === 'exited' ? prev : 'closed'))
           return
         }
         setState('closed')
+        if (!opened && reconnect.current === 2) toast(t('term.failed'), 'err')
         // Reconnect with backoff (network blips, phone sleep, slow-client drop).
-        const delay = Math.min(10000, 500 * 2 ** reconnect.current++)
-        if (reconnect.current < 8 || gotData) setTimeout(connect, delay)
+        if (gotData) reconnect.current = Math.min(reconnect.current, 3)
+        retry()
       }
     }
+    // Reconnect with backoff; after 8 failed tries in a row, wait for the
+    // page to become visible again (or a tap on the state) instead.
+    const retry = () => {
+      if (disposed || reconnect.current >= 8) return
+      const delay = Math.min(10000, 500 * 2 ** reconnect.current++)
+      clearTimeout(timer)
+      timer = window.setTimeout(() => void connect(), delay)
+    }
+    reconnectNow.current = () => { reconnect.current = 0; void connect() }
     void connect()
 
     const ro = new ResizeObserver(() => {
@@ -228,11 +267,16 @@ function TermView({ id, onExit }: { id: string; onExit: () => void }) {
     })
     ro.observe(host.current!)
     const onVis = () => {
-      if (document.visibilityState === 'visible' && ws.current?.readyState !== WebSocket.OPEN && !disposed) void connect()
+      if (document.visibilityState === 'visible' && !disposed) {
+        reconnect.current = 0
+        void connect()
+      }
     }
     document.addEventListener('visibilitychange', onVis)
     return () => {
       disposed = true
+      clearTimeout(timer)
+      reconnectNow.current = () => {}
       document.removeEventListener('visibilitychange', onVis)
       ro.disconnect()
       ws.current?.close()
@@ -272,7 +316,11 @@ function TermView({ id, onExit }: { id: string; onExit: () => void }) {
   return (
     <div class="term-wrap">
       <div class="term-toolbar">
-        <span class={`term-state ${state}`}>{t('term.' + state)}</span>
+        {state === 'closed' ? (
+          <button type="button" class={`term-state ${state}`} onClick={() => reconnectNow.current()}>{t('term.closed')} · {t('term.reconnect')}</button>
+        ) : (
+          <span class={`term-state ${state}`}>{t('term.' + state)}</span>
+        )}
         <span class="spacer" />
         <button type="button" class="icon-btn" onClick={() => setFont(f => Math.max(9, f - 1))} title="A-">A−</button>
         <button type="button" class="icon-btn" onClick={() => setFont(f => Math.min(22, f + 1))} title="A+">A+</button>

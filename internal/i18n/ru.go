@@ -260,6 +260,7 @@ var ru = map[string]string{
 	"err.folder_large":       "Папка больше %d МБ",
 	"err.invalid_path":       "Неверный путь",
 	"err.protected_folder":   "Эту папку нельзя удалить",
+	"err.trash_failed":       "Не удалось переместить в корзину: %s",
 	"err.exists":             "%s уже существует",
 	"err.no_free_name":       "Не удалось подобрать свободное имя файла",
 	"err.recording_running":  "Запись уже идёт",

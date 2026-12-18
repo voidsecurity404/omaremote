@@ -63,6 +63,7 @@ type Manager struct {
 	mu       sync.Mutex
 	sessions map[string]*Session
 	max      int
+	starting int // sessions being started (counted against max)
 	shell    string
 	// OnChange fires when sessions start, end, or gain/lose viewers.
 	OnChange func()
@@ -103,7 +104,7 @@ func (m *Manager) changed() {
 // Create starts a new session.
 func (m *Manager) Create(cols, rows int) (*Session, error) {
 	m.mu.Lock()
-	running := 0
+	running := m.starting
 	for _, s := range m.sessions {
 		if !s.isExited() {
 			running++
@@ -113,8 +114,16 @@ func (m *Manager) Create(cols, rows int) (*Session, error) {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("too many terminals (limit %d)", m.max)
 	}
+	// Count this one while it starts, so two requests at once cannot both
+	// pass the limit.
+	m.starting++
 	shell := m.shell
 	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.starting--
+		m.mu.Unlock()
+	}()
 
 	cols, rows = clampSize(cols, rows)
 	cmd := exec.Command(shell, "-l")

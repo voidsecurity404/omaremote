@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { blob, elevate, errorText, get, openSocket, post } from '../api'
+import { blob, elevate, errorText, get, openSocket, post, syncSession } from '../api'
 import { Button, Card, Field, Segmented, Tile } from '../components/ui'
 import { t } from '../i18n'
 import { toast } from '../state'
@@ -81,8 +81,12 @@ export function ScreenPage() {
     const params = new URLSearchParams({ fps: String(q.fps), quality: String(q.quality), scale: String(q.scale) })
     if (output) params.set('output', output)
     try {
+      if (ws.current) return
+      // The handshake cannot renew the token or unlock: do it first.
+      await syncSession()
       const s = await openSocket('ws/screen?' + params.toString())
       ws.current = s
+      let opened = false
       let frames = 0
       let since = performance.now()
       s.onmessage = ev => {
@@ -101,8 +105,14 @@ export function ScreenPage() {
         }
         s.send(JSON.stringify({ t: 'ack' }))
       }
-      s.onclose = () => { setLive(false); ws.current = null }
-      s.onopen = () => { setLive(true); haptic.ok() }
+      s.onclose = () => {
+        // stopLive() lets go of the socket first: no error for a deliberate stop.
+        const mine = ws.current === s
+        if (mine) ws.current = null
+        setLive(false)
+        if (mine && !opened) toast(t('screen.live_failed'), 'err')
+      }
+      s.onopen = () => { opened = true; setLive(true); haptic.ok() }
     } catch (e) {
       toast(errorText(e), 'err')
     }

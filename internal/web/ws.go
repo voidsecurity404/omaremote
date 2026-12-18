@@ -13,12 +13,13 @@ import (
 	"omaremote/internal/auth"
 	"omaremote/internal/desktop"
 	"omaremote/internal/screen"
+	"omaremote/internal/terminal"
 )
 
-// wsAuth reads the session token from the WebSocket subprotocol list
+// wsSession reads the session token from the WebSocket subprotocol list
 // (["omaremote", "<token>"]) — browsers cannot set headers on WebSockets,
-// and a query parameter would end up in proxy logs.
-func (s *Server) wsAuth(w http.ResponseWriter, r *http.Request, needElevation bool) (*websocket.Conn, auth.Session, bool) {
+// and a query parameter would end up in proxy logs — and checks access.
+func (s *Server) wsSession(w http.ResponseWriter, r *http.Request, needElevation bool) (auth.Session, bool) {
 	var token string
 	for _, p := range strings.Split(r.Header.Get("Sec-WebSocket-Protocol"), ",") {
 		p = strings.TrimSpace(p)
@@ -29,15 +30,20 @@ func (s *Server) wsAuth(w http.ResponseWriter, r *http.Request, needElevation bo
 	sess, ok := s.host.Sessions().Get(token)
 	if !ok {
 		writeErr(w, http.StatusUnauthorized, "unauthorized", s.t("err.session_expired"))
-		return nil, sess, false
+		return sess, false
 	}
 	if !s.gate(w, sess) {
-		return nil, sess, false
+		return sess, false
 	}
 	if needElevation && !s.elevated(sess) {
 		writeErr(w, http.StatusForbidden, "elevation_required", s.t("err.confirm"))
-		return nil, sess, false
+		return sess, false
 	}
+	return sess, true
+}
+
+// wsAccept upgrades the connection and tracks it so Close can end it.
+func (s *Server) wsAccept(w http.ResponseWriter, r *http.Request) (*websocket.Conn, bool) {
 	// The tunnel rewrites Host to the local listen address, while the phone's
 	// Origin is the public tunnel host: without naming that host here the
 	// library's same-origin check refuses every browser WebSocket (403) and
@@ -48,18 +54,41 @@ func (s *Server) wsAuth(w http.ResponseWriter, r *http.Request, needElevation bo
 	})
 	if err != nil {
 		s.log.Warn("websocket refused", "path", strings.TrimPrefix(r.URL.Path, s.prefix), "origin", r.Header.Get("Origin"), "err", err)
-		return nil, sess, false
+		return nil, false
 	}
 	untrack, ok := s.track(c)
 	if !ok {
 		c.Close(websocket.StatusGoingAway, "server stopped")
-		return nil, sess, false
+		return nil, false
 	}
 	go func() {
 		<-r.Context().Done()
 		untrack()
 	}()
-	return c, sess, true
+	return c, true
+}
+
+// wsAuth checks access, then upgrades.
+func (s *Server) wsAuth(w http.ResponseWriter, r *http.Request, needElevation bool) (*websocket.Conn, auth.Session, bool) {
+	sess, ok := s.wsSession(w, r, needElevation)
+	if !ok {
+		return nil, sess, false
+	}
+	c, ok := s.wsAccept(w, r)
+	return c, sess, ok
+}
+
+func (s *Server) terminalForWS(w http.ResponseWriter, r *http.Request) (*terminal.Session, auth.Session, bool) {
+	sess, ok := s.wsSession(w, r, true)
+	if !ok {
+		return nil, sess, false
+	}
+	term := s.host.Terminals().Get(r.PathValue("id"))
+	if term == nil {
+		writeErr(w, http.StatusNotFound, "not_found", s.t("err.terminal_not_found"))
+		return nil, sess, false
+	}
+	return term, sess, true
 }
 
 type wsMsg struct {
@@ -75,12 +104,12 @@ type wsMsg struct {
 }
 
 func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
-	term := s.host.Terminals().Get(r.PathValue("id"))
-	if term == nil {
-		writeErr(w, http.StatusNotFound, "not_found", s.t("err.terminal_not_found"))
+	// Authenticate before saying whether the terminal exists.
+	term, sess, ok := s.terminalForWS(w, r)
+	if !ok {
 		return
 	}
-	c, sess, ok := s.wsAuth(w, r, true)
+	c, ok := s.wsAccept(w, r)
 	if !ok {
 		return
 	}

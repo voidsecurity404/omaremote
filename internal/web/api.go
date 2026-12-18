@@ -166,6 +166,10 @@ func (s *Server) handlePower(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.Delay > 7*24*3600 {
+		s.fail(w, errors.New("delay must be between 1 second and 7 days"))
+		return
+	}
 	if req.Delay > 0 {
 		p, err := s.host.Power().Schedule(req.Action, time.Duration(req.Delay)*time.Second)
 		s.audit("power.schedule", fmt.Sprintf("%s in %ds", req.Action, req.Delay), err)

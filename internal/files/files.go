@@ -134,23 +134,52 @@ func Rename(from, to string) error {
 	return os.Rename(from, to)
 }
 
-// Trash moves p to the desktop trash (falling back to deleting it when no
-// trash is available). It refuses the home directory and /.
+// Trash moves p to the desktop trash. It never deletes for good: the panel
+// promises the trash, and a permanent delete cannot be undone. It refuses /,
+// the home directory and every folder that contains it.
 func Trash(p string) error {
 	p, err := Clean(p)
 	if err != nil {
 		return err
 	}
-	home, _ := os.UserHomeDir()
-	if p == "/" || p == home {
+	if protected(p) {
 		return i18n.Err("err.protected_folder")
 	}
-	if desktop.Has("gio") {
-		if _, err := desktop.Output(context.Background(), 30*time.Second, "gio", "trash", "--", p); err == nil {
-			return nil
+	if _, err := os.Lstat(p); err != nil {
+		return err
+	}
+	if !desktop.Has("gio") {
+		return i18n.Err("err.trash_failed", "gio (glib2) is not installed")
+	}
+	if _, err := desktop.Output(context.Background(), 30*time.Second, "gio", "trash", "--", p); err != nil {
+		return i18n.Err("err.trash_failed", strings.TrimSpace(err.Error()))
+	}
+	return nil
+}
+
+// protected reports whether p is /, the home directory or one of its parents.
+func protected(p string) bool {
+	if p == "/" {
+		return true
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return true
+	}
+	home = filepath.Clean(home)
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	candidates := []string{p}
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		candidates = append(candidates, real)
+	}
+	for _, c := range candidates {
+		if c == home || strings.HasPrefix(home, c+string(filepath.Separator)) || c == "/" {
+			return true
 		}
 	}
-	return os.RemoveAll(p)
+	return false
 }
 
 // SaveUpload writes r to dir/name without overwriting an existing file

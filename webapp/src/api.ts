@@ -145,6 +145,20 @@ export function wsURL(path: string): string {
   return u.toString()
 }
 
+/**
+ * Brings the session up to date before a WebSocket opens. A socket cannot
+ * sign in again, unlock or ask for elevation by itself: a refused handshake
+ * is only a bare close. A plain API call first renews an expired token
+ * (401), waits for the lock screen, and the server's view of elevation
+ * replaces what the page remembers (it is lost when the daemon restarts).
+ */
+export async function syncSession(): Promise<void> {
+  await get('status')
+  const m = await get<Me>('me')
+  const cur = meStore.get()
+  meStore.set({ ...cur, ...m, token: cur?.token, user: cur?.user } as Me)
+}
+
 /** Opens an authenticated WebSocket (token carried as a subprotocol). */
 export async function openSocket(path: string): Promise<WebSocket> {
   if (!token) await authenticate()
