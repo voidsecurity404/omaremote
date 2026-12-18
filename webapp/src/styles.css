@@ -141,7 +141,7 @@ button { cursor: pointer; }
 
 .field { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
 .field-label { font-size: 13px; color: var(--hint); }
-.field input, .field textarea, input.num {
+.field input, .field textarea, .field select, input.num {
   width: 100%; min-height: 42px; padding: 9px 12px; border-radius: 11px;
   border: 1px solid var(--line); background: var(--soft); outline: none;
 }

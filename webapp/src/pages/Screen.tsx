@@ -4,7 +4,7 @@ import { Button, Card, Field, Segmented, Tile } from '../components/ui'
 import { t } from '../i18n'
 import { toast } from '../state'
 import { haptic, download } from '../telegram'
-import type { InputCaps, Monitor } from '../types'
+import type { Client, InputCaps, Monitor, WindowsState } from '../types'
 
 type Quality = 'low' | 'mid' | 'high'
 const QUALITY: Record<Quality, { fps: number; quality: number; scale: number }> = {
@@ -22,6 +22,7 @@ export function ScreenPage() {
   const [fpsShown, setFpsShown] = useState(0)
   const [caps, setCaps] = useState<InputCaps | null>(null)
   const [text, setText] = useState('')
+  const [wins, setWins] = useState<WindowsState | null>(null)
   const [pointerMode, setPointerMode] = useState<'off' | 'move' | 'click'>('off')
   const ws = useRef<WebSocket | null>(null)
   const urlRef = useRef<string | null>(null)
@@ -29,6 +30,7 @@ export function ScreenPage() {
   useEffect(() => {
     get<Monitor[]>('monitors').then(m => setMonitors(m ?? [])).catch(() => {})
     get<InputCaps>('input').then(setCaps).catch(() => {})
+    loadWins()
     return () => {
       ws.current?.close()
       if (urlRef.current) URL.revokeObjectURL(urlRef.current)
@@ -131,11 +133,26 @@ export function ScreenPage() {
     }
   }, [quality, output])
 
+  // Typed text goes to the window with keyboard focus: show which one, and
+  // let it be changed, so text never vanishes into a window nobody watches.
+  const loadWins = () => get<WindowsState>('windows').then(setWins).catch(() => {})
+  const focusWin = async (address: string) => {
+    try {
+      await post('windows', { action: 'focus', address })
+    } catch (e) {
+      const m = errorText(e)
+      if (m) toast(m, 'err')
+    }
+    await loadWins()
+  }
+  const winLabel = (c: Client) => `${c.class || '?'} — ${c.title || ''}`.slice(0, 70)
+
   const input = async (body: Record<string, unknown>) => {
     try {
       const r = await post<{ window?: string }>('input', body)
       haptic.tap()
       if (body.type === 'text') toast(r?.window ? t('screen.typed_into', r.window) : t('screen.typed'), 'ok')
+      loadWins()
     } catch (e) {
       const m = errorText(e)
       if (m) toast(m, 'err')
@@ -215,6 +232,18 @@ export function ScreenPage() {
           )}
           {caps.keyboard && (
             <>
+              {wins && wins.clients.length > 0 && (
+                <label class="field">
+                  <span class="field-label">{t('screen.type_target')}</span>
+                  <select class="target" value={wins.active} onFocus={loadWins} onChange={e => focusWin((e.target as HTMLSelectElement).value)}>
+                    {!wins.clients.some(c => c.address === wins.active) && <option value="">{t('screen.no_focus')}</option>}
+                    {wins.clients.filter(c => c.workspace.id > 0 || c.address === wins.active).map(c => (
+                      <option value={c.address}>{winLabel(c)}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <p class="muted small">{t('screen.type_hint')}</p>
               <div class="inline-form">
                 <Field value={text} onInput={setText} placeholder={t('screen.type')} onEnter={async () => { if (text) { await input({ type: 'text', text }); setText('') } }} />
                 <Button kind="primary" onClick={async () => { if (text) { await input({ type: 'text', text }); setText('') } }}>➤</Button>

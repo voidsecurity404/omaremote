@@ -150,6 +150,9 @@ const en: Dict = {
   'screen.click_hint': 'For clicks install ydotool (sudo pacman -S ydotool) and enable its service.',
   'screen.type': 'Type text on the computer…',
   'screen.typed': 'Typed on the computer',
+  'screen.type_target': 'Text goes to the window',
+  'screen.no_focus': '— no window in focus —',
+  'screen.type_hint': 'It lands where the text cursor is in that window: click a text field first if there is none.',
   'screen.typed_into': 'Typed into: {1}',
 
   'files.upload': 'Upload',
@@ -454,6 +457,9 @@ const ru: Dict = {
   'screen.click_hint': 'Для кликов установите ydotool (sudo pacman -S ydotool) и включите его сервис.',
   'screen.type': 'Напечатать текст на компьютере…',
   'screen.typed': 'Напечатано на компьютере',
+  'screen.type_target': 'Текст попадёт в окно',
+  'screen.no_focus': '— ни одно окно не в фокусе —',
+  'screen.type_hint': 'Текст появится там, где в этом окне стоит курсор ввода: если его нет, сначала нажмите на поле ввода.',
   'screen.typed_into': 'Напечатано в: {1}',
 
   'files.upload': 'Загрузить',
