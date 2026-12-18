@@ -9,26 +9,21 @@
   "phase.onlineBot": "Online · %1",
   "phase.active": "In use",
   "phase.activeBot": "In use · %1",
-
   "hero.toggleHint": "Turn remote control on or off (right-click the bar icon does the same)",
   "hero.setupFirst": "Set the bot token and your Telegram ID first",
-
   "down.missing": "The Omaremote service is not installed yet. It does the actual work (Telegram bot, Mini App); this widget only controls it. Install it here: a terminal downloads the release, checks its SHA-256 sum and installs it for your user.",
   "down.install": "Install Omaremote",
   "down.guide": "Open the installation guide",
   "down.stopped": "The Omaremote service is not running.",
   "down.start": "Start the service",
-
   "warning.not_configured": "Enter the bot token and your Telegram ID below.",
   "warning.cloudflared_missing": "cloudflared is not installed, so the Mini App has no public link. Install it (or, as a fallback, turn on chat buttons, which need a PIN: omaremote set chat_controls true).",
   "warning.installCloudflared": "Install cloudflared",
   "warning.no_second_factor": "No PIN yet: anyone who gets into your Telegram can control this computer. Set a PIN below.",
-
   "section.telegram": "Telegram bot",
   "section.webapp": "Control panel",
   "section.security": "Security",
   "section.activity": "Activity",
-
   "telegram.token": "Bot token",
   "telegram.tokenPlaceholder": "123456789:AA…  (from @BotFather)",
   "telegram.tokenInvalid": "That does not look like a bot token (digits, a colon, then 30+ characters).",
@@ -37,7 +32,6 @@
   "telegram.notSet": "not set",
   "telegram.help": "1. In Telegram open @BotFather, send /newbot and copy the token.  2. Open @userinfobot to see your numeric ID.  3. Open your new bot and press Start. The bot answers only this ID.",
   "telegram.test": "Send a test message",
-
   "tunnel.off": "Link off",
   "tunnel.starting": "Getting a secure link…",
   "tunnel.ready": "Ready — open it with the Control button in the bot",
@@ -45,23 +39,39 @@
   "tunnel.missing": "cloudflared is missing",
   "webapp.copy": "Copy link",
   "webapp.newLink": "New link",
-
   "security.pinNew": "New PIN (4–12 digits)",
   "security.pinChange": "Change PIN",
   "security.pinHelp": "The Mini App asks for this PIN (or Face ID / fingerprint) every time it opens, and again before risky actions.",
   "security.biometric": "Face ID / fingerprint",
-  "security.sessions": { "one": "%1 open control panel", "other": "%1 open control panels" },
+  "security.sessions": {
+    "one": "%1 open control panel",
+    "other": "%1 open control panels"
+  },
   "security.revoke": "Sign out all",
-
   "activity.none": "Nobody is connected",
-  "activity.sessions": { "one": "%1 panel", "other": "%1 panels" },
-  "activity.terminals": { "one": "%1 terminal", "other": "%1 terminals" },
-  "activity.live": { "one": "%1 watching the screen", "other": "%1 watching the screen" },
-  "activity.jobs": { "one": "%1 command running", "other": "%1 commands running" },
+  "activity.sessions": {
+    "one": "%1 panel",
+    "other": "%1 panels"
+  },
+  "activity.terminals": {
+    "one": "%1 terminal",
+    "other": "%1 terminals"
+  },
+  "activity.live": {
+    "one": "%1 watching the screen",
+    "other": "%1 watching the screen"
+  },
+  "activity.jobs": {
+    "one": "%1 command running",
+    "other": "%1 commands running"
+  },
   "activity.last": "Last: %1 (%2), %3",
   "activity.pending": "%1 scheduled at %2",
   "time.now": "just now",
-  "time.minutesAgo": { "one": "%1 minute ago", "other": "%1 minutes ago" },
+  "time.minutesAgo": {
+    "one": "%1 minute ago",
+    "other": "%1 minutes ago"
+  },
   "source.bot": "chat",
   "source.webapp": "panel",
   "source.panel": "bar",
@@ -72,7 +82,6 @@
   "power.hibernate": "Hibernate",
   "power.lock": "Lock",
   "power.logout": "Log out",
-
   "footer.autostart": "Start with the computer",
   "footer.language": "Bot and Mini App language",
   "notice.language": "Language changed",
@@ -80,7 +89,6 @@
   "footer.panicNow": "Stop now",
   "footer.panicHelp": "Ends every remote session, turns the bot off and locks the screen.",
   "footer.panicConfirm": "Click again to stop all remote access.",
-
   "notice.enable": "Remote control is on",
   "notice.disable": "Remote control is off",
   "notice.set-token": "Bot token saved",
@@ -97,7 +105,6 @@
   "notice.copied": "Link copied",
   "notice.starting": "Starting the service…",
   "notice.failed": "Something went wrong",
-
   "save": "Save",
   "remove": "Remove",
   "cancel": "Cancel",
@@ -105,5 +112,8 @@
   "on": "On",
   "off": "Off",
   "update.available": "Omaremote %1 is available (running: %2).",
-  "update.install": "Update the service"
+  "update.install": "Update the service",
+  "removeConfirm": "Click again to remove",
+  "notice.timeout": "The service did not answer in time",
+  "security.pinRemoveHint": "Without a PIN or Face ID nothing can be controlled until a new PIN is set in the Mini App."
 }

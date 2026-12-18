@@ -53,6 +53,8 @@ Panel {
   property bool noticeError: false
   property string busyAction: ""
   property bool panicArmed: false
+  // A removal waiting for its second click: "pin-clear", "biometric-reset" or "".
+  property string removeArmed: ""
   property real nowMs: Date.now()
 
   readonly property string phase: Model.phase(remote, daemonUp, cliMissing)
@@ -171,9 +173,11 @@ Panel {
     actionProc.streamDone = false
     actionProc.command = [root.cli].concat(job.args).concat(["--json"])
     actionProc.running = true
+    actionWatchdog.restart()
   }
 
   function finish(job, text) {
+    actionWatchdog.stop()
     var r = Model.parseResult(text)
     busyAction = ""
     if (r.ok) {
@@ -233,6 +237,41 @@ Panel {
     }
   }
 
+  // Every CLI call ends within 30 s (its own timeouts). One that does not
+  // (a hung daemon) must not block the queue and leave every button disabled.
+  Timer {
+    id: actionWatchdog
+    interval: 90000
+    onTriggered: {
+      if (!actionProc.job) return
+      var j = actionProc.job
+      actionProc.job = null
+      actionProc.running = false
+      root.finish(j, "")
+      root.noticeError = true
+      root.notice = strings.t("notice.timeout")
+      Qt.callLater(root.pump)
+    }
+  }
+
+  Timer {
+    id: removeTimer
+    interval: 4000
+    onTriggered: root.removeArmed = ""
+  }
+
+  // Removing the PIN or Face ID takes two clicks, like the panic button.
+  function armedRemove(action, args) {
+    if (removeArmed !== action) {
+      removeArmed = action
+      removeTimer.restart()
+      return
+    }
+    removeArmed = ""
+    removeTimer.stop()
+    run(action, args)
+  }
+
   Timer {
     id: noticeTimer
     interval: root.noticeError ? 12000 : 5000
@@ -283,6 +322,7 @@ Panel {
   onOpenedChanged: if (opened) {
     nowMs = Date.now()
     panicArmed = false
+    removeArmed = ""
   }
 
   ShellIpc {
@@ -483,7 +523,7 @@ Panel {
           }
 
           PlainLabel {
-            visible: root.daemonUp && root.remote && root.remote.bot_error !== "" && root.phase === "error"
+            visible: root.daemonUp && !!(root.remote && root.remote.bot_error) && root.phase === "error"
             width: parent.width
             text: root.remote ? Model.clean(root.remote.bot_error, 300) : ""
             color: root.urgentColor
@@ -694,16 +734,20 @@ Panel {
               }
               Button {
                 visible: !!(root.remote && root.remote.pin_set)
-                text: strings.t("remove")
+                text: root.removeArmed === "pin-clear" ? strings.t("removeConfirm") : strings.t("remove")
+                active: root.removeArmed === "pin-clear"
                 enabled: root.busyAction === ""
-                foreground: root.foreground
+                foreground: root.removeArmed === "pin-clear" ? root.urgentColor : root.foreground
                 fontFamily: root.fontFamily
-                onClicked: root.run("pin-clear", ["pin", "clear"])
+                onClicked: root.armedRemove("pin-clear", ["pin", "clear"])
               }
             }
             PlainHint {
               width: parent.width
-              text: strings.t("security.pinHelp")
+              text: root.removeArmed !== "" && !(root.remote && root.remote.pin_set && root.remote.biometric_set)
+                ? strings.t("security.pinRemoveHint")
+                : strings.t("security.pinHelp")
+              color: root.removeArmed !== "" ? root.urgentColor : root.dim
             }
 
             RowLayout {
@@ -713,11 +757,12 @@ Panel {
               PlainHint { text: root.remote && root.remote.biometric_set ? strings.t("on") : strings.t("off"); wrapMode: Text.NoWrap }
               Button {
                 visible: !!(root.remote && root.remote.biometric_set)
-                text: strings.t("remove")
+                text: root.removeArmed === "biometric-reset" ? strings.t("removeConfirm") : strings.t("remove")
+                active: root.removeArmed === "biometric-reset"
                 enabled: root.busyAction === ""
-                foreground: root.foreground
+                foreground: root.removeArmed === "biometric-reset" ? root.urgentColor : root.foreground
                 fontFamily: root.fontFamily
-                onClicked: root.run("biometric-reset", ["biometric", "reset"])
+                onClicked: root.armedRemove("biometric-reset", ["biometric", "reset"])
               }
             }
 

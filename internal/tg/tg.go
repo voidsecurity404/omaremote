@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -387,12 +388,43 @@ func (o SendOpts) apply(p map[string]any) {
 	}
 }
 
-// SendMessage sends text.
+// SendMessage sends text. Should the HTML not parse (a value that was not
+// escaped), it is sent again as plain text: a message with stray tags
+// beats none at all.
 func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, o SendOpts) (*Message, error) {
 	p := map[string]any{"chat_id": chatID, "text": text}
 	o.apply(p)
 	var m Message
-	return &m, c.Call(ctx, "sendMessage", p, &m)
+	err := c.Call(ctx, "sendMessage", p, &m)
+	if !o.Plain && isParseError(err) {
+		p["text"] = PlainText(text)
+		delete(p, "parse_mode")
+		err = c.Call(ctx, "sendMessage", p, &m)
+	}
+	return &m, err
+}
+
+// isParseError reports whether Telegram refused a message's HTML.
+func isParseError(err error) bool {
+	var ae *APIError
+	return errors.As(err, &ae) && ae.Code == 400 && strings.Contains(strings.ToLower(ae.Description), "parse entities")
+}
+
+// PlainText turns the small HTML subset the bot writes into plain text.
+func PlainText(s string) string {
+	var b strings.Builder
+	in := false
+	for _, r := range s {
+		switch {
+		case r == '<':
+			in = true
+		case r == '>' && in:
+			in = false
+		case !in:
+			b.WriteRune(r)
+		}
+	}
+	return html.UnescapeString(b.String())
 }
 
 // EditMessageText replaces a message's text (and keyboard).
@@ -402,6 +434,11 @@ func (c *Client) EditMessageText(ctx context.Context, chatID int64, msgID int, t
 	delete(p, "disable_notification")
 	delete(p, "reply_parameters")
 	err := c.Call(ctx, "editMessageText", p, nil)
+	if !o.Plain && isParseError(err) {
+		p["text"] = PlainText(text)
+		delete(p, "parse_mode")
+		err = c.Call(ctx, "editMessageText", p, nil)
+	}
 	var ae *APIError
 	if errors.As(err, &ae) && strings.Contains(ae.Description, "message is not modified") {
 		return nil

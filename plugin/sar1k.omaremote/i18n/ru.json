@@ -9,26 +9,21 @@
   "phase.onlineBot": "В сети · %1",
   "phase.active": "Используется",
   "phase.activeBot": "Используется · %1",
-
   "hero.toggleHint": "Включить или выключить удалённое управление (правый клик по значку в баре делает то же)",
   "hero.setupFirst": "Сначала укажите токен бота и ваш Telegram ID",
-
   "down.missing": "Служба Omaremote ещё не установлена. Всю работу (бот Telegram, Mini App) делает она, а этот виджет только управляет ею. Установите её здесь: терминал скачает релиз, проверит его SHA-256 и установит для вашего пользователя.",
   "down.install": "Установить Omaremote",
   "down.guide": "Открыть инструкцию по установке",
   "down.stopped": "Служба Omaremote не запущена.",
   "down.start": "Запустить службу",
-
   "warning.not_configured": "Укажите ниже токен бота и ваш Telegram ID.",
   "warning.cloudflared_missing": "cloudflared не установлен, поэтому у Mini App нет публичной ссылки. Установите его (или, как запасной вариант, включите кнопки в чате (нужен PIN): omaremote set chat_controls true).",
   "warning.installCloudflared": "Установить cloudflared",
   "warning.no_second_factor": "PIN не задан: любой, кто войдёт в ваш Telegram, сможет управлять компьютером. Задайте PIN ниже.",
-
   "section.telegram": "Telegram-бот",
   "section.webapp": "Панель управления",
   "section.security": "Безопасность",
   "section.activity": "Активность",
-
   "telegram.token": "Токен бота",
   "telegram.tokenPlaceholder": "123456789:AA…  (от @BotFather)",
   "telegram.tokenInvalid": "Это не похоже на токен бота (цифры, двоеточие, затем 30+ символов).",
@@ -37,7 +32,6 @@
   "telegram.notSet": "не задан",
   "telegram.help": "1. Откройте в Telegram @BotFather, отправьте /newbot и скопируйте токен.  2. @userinfobot покажет ваш числовой ID.  3. Откройте нового бота и нажмите Start. Бот отвечает только этому ID.",
   "telegram.test": "Отправить тестовое сообщение",
-
   "tunnel.off": "Ссылка выключена",
   "tunnel.starting": "Получение защищённой ссылки…",
   "tunnel.ready": "Готово — откройте кнопкой «Управление» в боте",
@@ -45,23 +39,51 @@
   "tunnel.missing": "Нет cloudflared",
   "webapp.copy": "Копировать ссылку",
   "webapp.newLink": "Новая ссылка",
-
   "security.pinNew": "Новый PIN (4–12 цифр)",
   "security.pinChange": "Сменить PIN",
   "security.pinHelp": "Mini App спрашивает этот PIN (или Face ID / отпечаток) при каждом открытии и ещё раз перед опасными действиями.",
   "security.biometric": "Face ID / отпечаток",
-  "security.sessions": { "one": "%1 открытая панель", "few": "%1 открытые панели", "many": "%1 открытых панелей", "other": "%1 открытой панели" },
+  "security.sessions": {
+    "one": "%1 открытая панель",
+    "few": "%1 открытые панели",
+    "many": "%1 открытых панелей",
+    "other": "%1 открытой панели"
+  },
   "security.revoke": "Завершить все",
-
   "activity.none": "Никто не подключён",
-  "activity.sessions": { "one": "%1 панель", "few": "%1 панели", "many": "%1 панелей", "other": "%1 панели" },
-  "activity.terminals": { "one": "%1 терминал", "few": "%1 терминала", "many": "%1 терминалов", "other": "%1 терминала" },
-  "activity.live": { "one": "%1 смотрит экран", "few": "%1 смотрят экран", "many": "%1 смотрят экран", "other": "%1 смотрят экран" },
-  "activity.jobs": { "one": "%1 команда выполняется", "few": "%1 команды выполняются", "many": "%1 команд выполняется", "other": "%1 команды выполняется" },
+  "activity.sessions": {
+    "one": "%1 панель",
+    "few": "%1 панели",
+    "many": "%1 панелей",
+    "other": "%1 панели"
+  },
+  "activity.terminals": {
+    "one": "%1 терминал",
+    "few": "%1 терминала",
+    "many": "%1 терминалов",
+    "other": "%1 терминала"
+  },
+  "activity.live": {
+    "one": "%1 смотрит экран",
+    "few": "%1 смотрят экран",
+    "many": "%1 смотрят экран",
+    "other": "%1 смотрят экран"
+  },
+  "activity.jobs": {
+    "one": "%1 команда выполняется",
+    "few": "%1 команды выполняются",
+    "many": "%1 команд выполняется",
+    "other": "%1 команды выполняется"
+  },
   "activity.last": "Последнее: %1 (%2), %3",
   "activity.pending": "%1 запланировано на %2",
   "time.now": "только что",
-  "time.minutesAgo": { "one": "%1 минуту назад", "few": "%1 минуты назад", "many": "%1 минут назад", "other": "%1 минуты назад" },
+  "time.minutesAgo": {
+    "one": "%1 минуту назад",
+    "few": "%1 минуты назад",
+    "many": "%1 минут назад",
+    "other": "%1 минуты назад"
+  },
   "source.bot": "чат",
   "source.webapp": "панель",
   "source.panel": "бар",
@@ -72,7 +94,6 @@
   "power.hibernate": "Гибернация",
   "power.lock": "Блокировка",
   "power.logout": "Выход",
-
   "footer.autostart": "Запускать вместе с компьютером",
   "footer.language": "Язык бота и Mini App",
   "notice.language": "Язык изменён",
@@ -80,7 +101,6 @@
   "footer.panicNow": "Остановить",
   "footer.panicHelp": "Завершает все удалённые сеансы, выключает бота и блокирует экран.",
   "footer.panicConfirm": "Нажмите ещё раз, чтобы остановить весь удалённый доступ.",
-
   "notice.enable": "Удалённое управление включено",
   "notice.disable": "Удалённое управление выключено",
   "notice.set-token": "Токен бота сохранён",
@@ -97,7 +117,6 @@
   "notice.copied": "Ссылка скопирована",
   "notice.starting": "Запускаем службу…",
   "notice.failed": "Что-то пошло не так",
-
   "save": "Сохранить",
   "remove": "Удалить",
   "cancel": "Отмена",
@@ -105,5 +124,8 @@
   "on": "Вкл",
   "off": "Выкл",
   "update.available": "Доступна Omaremote %1 (сейчас: %2).",
-  "update.install": "Обновить службу"
+  "update.install": "Обновить службу",
+  "removeConfirm": "Нажмите ещё раз",
+  "notice.timeout": "Служба не ответила вовремя",
+  "security.pinRemoveHint": "Без PIN и Face ID управление недоступно, пока в Mini App не будет задан новый PIN."
 }
