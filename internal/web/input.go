@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -88,20 +89,25 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
 	var err error
+	target := ""
 	switch req.Type {
 	case "text":
 		if req.Text == "" || len(req.Text) > 4000 {
 			err = i18n.Err("err.text_length")
 			break
 		}
-		_, err = desktop.Output(ctx, 10*time.Second, "wtype", "--", req.Text)
+		if target, err = keyboardTarget(ctx); err == nil {
+			err = typeText(ctx, req.Text)
+		}
 	case "key":
 		var args []string
 		if args, err = wtypeArgs(req.Combo); err == nil {
-			_, err = desktop.Output(ctx, 5*time.Second, "wtype", args...)
+			if target, err = keyboardTarget(ctx); err == nil {
+				err = runWtype(ctx, 5*time.Second, nil, append(append([]string{"-s", "40"}, args...), "-s", "120")...)
+			}
 		}
 	case "move", "click":
 		if req.Type == "move" || req.Output != "" {
@@ -122,7 +128,76 @@ func (s *Server) handleInput(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "window": target})
+}
+
+// keyboardTarget names the window that will receive typed keys. Keys sent
+// with no focused window go nowhere while wtype still reports success, so
+// that is an error here.
+func keyboardTarget(ctx context.Context) (string, error) {
+	if !hypr.Available() {
+		return "", nil
+	}
+	w, err := hypr.ActiveWindow(ctx)
+	if err != nil {
+		return "", nil // can't tell; type anyway
+	}
+	if w == nil {
+		return "", i18n.Err("err.no_focus")
+	}
+	name := strings.TrimSpace(w.Title)
+	if name == "" {
+		name = w.Class
+	}
+	if r := []rune(name); len(r) > 60 {
+		name = string(r[:60]) + "…"
+	}
+	return name, nil
+}
+
+// typeText types text into the focused window. The text goes through
+// stdin, so text starting with "-" is never read as an option. wtype waits
+// a moment before typing (the window first gets wtype's keymap) and after
+// it (Hyprland drops the last keys of a virtual keyboard that leaves at
+// once).
+func typeText(ctx context.Context, text string) error {
+	delay := "2"
+	if len([]rune(text)) > 1500 {
+		delay = "0"
+	}
+	return runWtype(ctx, 35*time.Second, []byte(text), "-s", "40", "-d", delay, "-", "-s", "120")
+}
+
+// runWtype runs wtype under a UTF-8 locale: in the C locale it cannot
+// read any non-ASCII text ("Failed to deencode input argv").
+func runWtype(ctx context.Context, timeout time.Duration, stdin []byte, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := desktop.Command(ctx, "wtype", args...)
+	cmd.Env = withUTF8Locale(cmd.Env)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return fmt.Errorf("wtype: %s", msg)
+		}
+		return fmt.Errorf("wtype: %w", err)
+	}
+	return nil
+}
+
+// withUTF8Locale sets LC_ALL=C.UTF-8; wtype only needs the character set.
+func withUTF8Locale(env []string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "LC_ALL=") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "LC_ALL=C.UTF-8")
 }
 
 // moveCursor puts the pointer at (x, y), given as 0..1 fractions of a

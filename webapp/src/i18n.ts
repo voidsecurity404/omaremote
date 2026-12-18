@@ -149,6 +149,8 @@ const en: Dict = {
   'screen.tap_click': 'Tap = click',
   'screen.click_hint': 'For clicks install ydotool (sudo pacman -S ydotool) and enable its service.',
   'screen.type': 'Type text on the computer…',
+  'screen.typed': 'Typed on the computer',
+  'screen.typed_into': 'Typed into: {1}',
 
   'files.upload': 'Upload',
   'files.filter': 'Filter…',
@@ -451,6 +453,8 @@ const ru: Dict = {
   'screen.tap_click': 'Касание = клик',
   'screen.click_hint': 'Для кликов установите ydotool (sudo pacman -S ydotool) и включите его сервис.',
   'screen.type': 'Напечатать текст на компьютере…',
+  'screen.typed': 'Напечатано на компьютере',
+  'screen.typed_into': 'Напечатано в: {1}',
 
   'files.upload': 'Загрузить',
   'files.filter': 'Фильтр…',

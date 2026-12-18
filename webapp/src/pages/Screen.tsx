@@ -133,8 +133,9 @@ export function ScreenPage() {
 
   const input = async (body: Record<string, unknown>) => {
     try {
-      await post('input', body)
+      const r = await post<{ window?: string }>('input', body)
       haptic.tap()
+      if (body.type === 'text') toast(r?.window ? t('screen.typed_into', r.window) : t('screen.typed'), 'ok')
     } catch (e) {
       const m = errorText(e)
       if (m) toast(m, 'err')

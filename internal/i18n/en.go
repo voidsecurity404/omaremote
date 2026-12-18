@@ -274,6 +274,7 @@ var en = map[string]string{
 	"err.no_file":            "No file received",
 	"err.folder_download":    "Folders are downloaded as a zip from the file manager",
 	"err.click_tool":         "Clicking needs ydotool or dotool installed",
+	"err.no_focus":           "No window on the computer has keyboard focus: click a window or a text field first",
 	"err.no_monitor":         "No monitor found",
 	"err.text_length":        "Text must be 1–4000 characters",
 	"err.confirm":            "Confirm with Face ID / fingerprint or PIN",
