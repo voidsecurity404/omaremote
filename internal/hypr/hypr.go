@@ -191,6 +191,7 @@ type Monitor struct {
 	DPMSStatus      bool      `json:"dpmsStatus"`
 	ActiveWorkspace Workspace `json:"activeWorkspace"`
 	Disabled        bool      `json:"disabled"`
+	Transform       int       `json:"transform"`
 }
 
 // WorkspaceInfo is a workspace with its window count.
@@ -326,3 +327,17 @@ func Exec(ctx context.Context, command string) error {
 
 // Available reports whether Hyprland can be reached.
 func Available() bool { return desktop.HyprlandSignature() != "" }
+
+// LayoutSize is the monitor's size in layout coordinates: scaled, and
+// with width and height swapped when it is rotated by 90 or 270 degrees.
+func (m Monitor) LayoutSize() (w, h float64) {
+	scale := m.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	w, h = float64(m.Width)/scale, float64(m.Height)/scale
+	if m.Transform%2 == 1 {
+		w, h = h, w
+	}
+	return w, h
+}

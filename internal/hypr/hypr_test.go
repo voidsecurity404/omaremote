@@ -26,3 +26,12 @@ func TestIsLuaRefusal(t *testing.T) {
 		t.Fatal("a classic error was taken for a Lua one")
 	}
 }
+
+func TestLayoutSize(t *testing.T) {
+	if w, h := (Monitor{Width: 2880, Height: 1800, Scale: 2}).LayoutSize(); w != 1440 || h != 900 {
+		t.Fatalf("plain: %v x %v", w, h)
+	}
+	if w, h := (Monitor{Width: 2880, Height: 1800, Scale: 2, Transform: 1}).LayoutSize(); w != 900 || h != 1440 {
+		t.Fatalf("rotated: %v x %v", w, h)
+	}
+}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -25,7 +27,7 @@ type inputCaps struct {
 }
 
 func caps() inputCaps {
-	c := inputCaps{Keyboard: desktop.Has("wtype"), Pointer: hypr.Available(), Click: desktop.Has("ydotool") || desktop.Has("dotool")}
+	c := inputCaps{Keyboard: desktop.Has("wtype"), Pointer: hypr.Available(), Click: desktop.Has("dotool") || (desktop.Has("ydotool") && (ydotoolSocket() != "" || ydotoolUnit()))}
 	if !c.Click {
 		c.Hint = "install ydotool (and enable ydotool.service) to click remotely"
 	}
@@ -145,12 +147,9 @@ func moveCursor(ctx context.Context, output string, x, y float64) error {
 	if m == nil {
 		return i18n.Err("err.no_monitor")
 	}
-	scale := m.Scale
-	if scale <= 0 {
-		scale = 1
-	}
-	lx := m.X + int(x*float64(m.Width)/scale)
-	ly := m.Y + int(y*float64(m.Height)/scale)
+	w, h := m.LayoutSize()
+	lx := m.X + int(x*w)
+	ly := m.Y + int(y*h)
 	return hypr.MoveCursor(ctx, lx, ly)
 }
 
@@ -163,7 +162,7 @@ func click(ctx context.Context, button string) error {
 	if !ok {
 		return errors.New("unknown button")
 	}
-	if desktop.Has("ydotool") {
+	if desktop.Has("ydotool") && (ydotoolSocket() != "" || startYdotool(ctx)) {
 		_, err := desktop.Output(ctx, 5*time.Second, "ydotool", "click", code)
 		return err
 	}
@@ -172,4 +171,51 @@ func click(ctx context.Context, button string) error {
 		return err
 	}
 	return i18n.Err("err.click_tool")
+}
+
+// ydotool only talks to its daemon, ydotoold, through a socket; without it
+// every click fails with "failed to connect socket".
+func ydotoolSocket() string {
+	cands := []string{desktop.Getenv("YDOTOOL_SOCKET"), filepath.Join(desktop.RuntimeDir(), ".ydotool_socket"), "/tmp/.ydotool_socket"}
+	for _, p := range cands {
+		if p == "" {
+			continue
+		}
+		if st, err := os.Stat(p); err == nil && st.Mode()&os.ModeSocket != 0 {
+			return p
+		}
+	}
+	return ""
+}
+
+// ydotoolUnit reports whether the ydotool package's user service exists.
+func ydotoolUnit() bool {
+	for _, dir := range []string{"/usr/lib/systemd/user", "/etc/systemd/user", filepath.Join(os.Getenv("HOME"), ".config/systemd/user")} {
+		if _, err := os.Stat(filepath.Join(dir, "ydotool.service")); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// startYdotool starts the ydotool user service for the session and waits
+// for its socket.
+func startYdotool(ctx context.Context) bool {
+	if !ydotoolUnit() {
+		return false
+	}
+	if _, err := desktop.Output(ctx, 5*time.Second, "systemctl", "--user", "start", "ydotool.service"); err != nil {
+		return false
+	}
+	for i := 0; i < 30; i++ {
+		if ydotoolSocket() != "" {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return false
 }
