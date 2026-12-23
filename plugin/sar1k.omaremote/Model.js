@@ -9,7 +9,7 @@ var GLYPH_ACTIVE = "\u{F1483}" // md-monitor_share
 
 // The service release install-service.sh installs (pinned there with its
 // SHA-256 sums; `make release` updates both).
-var SERVICE_VERSION = "0.1.2"
+var SERVICE_VERSION = "0.1.3"
 
 // The x.y.z of a version string such as "v0.1.2 (fecfa76)", or null.
 function versionParts(v) {
