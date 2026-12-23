@@ -880,24 +880,25 @@ func (b *Bot) getFile(ctx context.Context, p string) {
 	}
 	_ = b.c.SendChatAction(ctx, b.admin, "upload_document")
 	if st.IsDir() {
-		tmp, err := os.CreateTemp("", "omaremote-*.zip")
+		// A folder of its own: the archive's name may already exist in /tmp.
+		dir, err := os.MkdirTemp("", "omaremote-")
 		if err != nil {
 			b.fail(ctx, err)
 			return
 		}
-		defer os.Remove(tmp.Name())
+		defer os.RemoveAll(dir)
+		zipPath := filepath.Join(dir, files.SafeName(filepath.Base(path))+".zip")
+		tmp, err := os.OpenFile(zipPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			b.fail(ctx, err)
+			return
+		}
 		err = files.WriteZip(tmp, path, maxBotUpload)
 		tmp.Close()
 		if err != nil {
 			b.audit("files.get", path, err)
 			b.fail(ctx, err)
 			return
-		}
-		zipPath := filepath.Join(filepath.Dir(tmp.Name()), files.SafeName(filepath.Base(path))+".zip")
-		if err := os.Rename(tmp.Name(), zipPath); err == nil {
-			defer os.Remove(zipPath)
-		} else {
-			zipPath = tmp.Name()
 		}
 		err = b.SendFile(zipPath, "📦 <code>"+esc(trimTo(path, 600))+"</code>")
 		b.audit("files.get", path+" (zip)", err)

@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"omaremote/internal/config"
 	"omaremote/internal/desktop"
@@ -247,12 +248,21 @@ func SafeName(name string) string {
 		if len(ext) > 20 {
 			ext = ""
 		}
-		name = name[:200-len(ext)] + ext
+		cut := 200 - len(ext)
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut-- // never cut a letter in half
+		}
+		name = name[:cut] + ext
 	}
 	return name
 }
 
-// WriteZip streams a zip of dir into w, skipping unreadable files.
+// SkippedName is the zip entry that lists files left out as unreadable.
+const SkippedName = "omaremote-skipped.txt"
+
+// WriteZip streams a zip of dir into w. Files that cannot be read are left
+// out and listed in an entry named SkippedName. After an error the archive is
+// left unfinished, so a partial one cannot pass for a complete one.
 func WriteZip(w io.Writer, dir string, maxBytes int64) error {
 	dir, err := Clean(dir)
 	if err != nil {
@@ -260,18 +270,25 @@ func WriteZip(w io.Writer, dir string, maxBytes int64) error {
 	}
 	zw := zip.NewWriter(w)
 	var total int64
-	root := filepath.Dir(dir)
+	// WalkDir does not follow a link given as its root.
+	base := filepath.Base(dir)
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return err
+	}
+	var skipped []string
 	walkErr := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		rel, _ := filepath.Rel(dir, p)
+		rel = filepath.ToSlash(filepath.Join(base, rel))
 		if err != nil {
+			skipped = append(skipped, rel+": "+err.Error())
 			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
 			return nil
 		}
-		rel, _ := filepath.Rel(root, p)
-		rel = filepath.ToSlash(rel)
 		info, err := d.Info()
 		if err != nil {
+			skipped = append(skipped, rel+": "+err.Error())
 			return nil
 		}
 		if d.IsDir() {
@@ -281,6 +298,12 @@ func WriteZip(w io.Writer, dir string, maxBytes int64) error {
 		if !info.Mode().IsRegular() {
 			return nil
 		}
+		f, err := os.Open(p)
+		if err != nil {
+			skipped = append(skipped, rel+": "+err.Error())
+			return nil
+		}
+		defer f.Close()
 		total += info.Size()
 		if total > maxBytes {
 			return i18n.Err("err.folder_large", maxBytes>>20)
@@ -292,16 +315,20 @@ func WriteZip(w io.Writer, dir string, maxBytes int64) error {
 		if err != nil {
 			return err
 		}
-		f, err := os.Open(p)
-		if err != nil {
-			return nil
-		}
 		_, err = io.Copy(fw, f)
-		f.Close()
 		return err
 	})
-	if err := zw.Close(); err != nil && walkErr == nil {
-		walkErr = err
+	if walkErr != nil {
+		return walkErr
 	}
-	return walkErr
+	if len(skipped) > 0 {
+		fw, err := zw.Create(SkippedName)
+		if err != nil {
+			return err
+		}
+		if _, err := io.WriteString(fw, strings.Join(skipped, "\n")+"\n"); err != nil {
+			return err
+		}
+	}
+	return zw.Close()
 }

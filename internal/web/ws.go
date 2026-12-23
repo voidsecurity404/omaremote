@@ -181,6 +181,9 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-ctx.Done():
 				return
+			case <-sess.Done():
+				cancel() // revoked: stop taking input at once
+				return
 			case <-t.C:
 				if _, ok := s.host.Sessions().Get(sess.Token); !ok {
 					c.Close(websocket.StatusPolicyViolation, s.t("err.session_expired"))
@@ -254,6 +257,14 @@ func (s *Server) handleScreenWS(w http.ResponseWriter, r *http.Request) {
 	if s.host.Config().Privacy.NotifyLocalSessions {
 		desktop.Notify("Omaremote", s.t("local.session"), false)
 	}
+
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-sess.Done():
+			cancel()
+		}
+	}()
 
 	acks := make(chan struct{}, 4)
 	optsCh := make(chan wsMsg, 4)

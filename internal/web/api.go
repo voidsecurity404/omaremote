@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -217,18 +218,35 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request) {
 	if cwd == "" {
 		cwd, _ = os.UserHomeDir()
 	}
-	res := s.runJob(cfg.Shell.ExecShell, cwd, req.Command, time.Duration(cfg.Shell.TimeoutSeconds)*time.Second)
+	res := s.runJob(w, cfg.Shell.ExecShell, cwd, req.Command, time.Duration(cfg.Shell.TimeoutSeconds)*time.Second)
 	s.audit("exec", req.Command, jobErr(res))
-	writeJSON(w, http.StatusOK, res)
+	_ = json.NewEncoder(w).Encode(res)
 }
 
-func (s *Server) runJob(shell, cwd, command string, timeout time.Duration) shellexec.Result {
+// jobKeepAlive is shorter than the 100 s after which Cloudflare gives up on a
+// silent response; tests shorten it.
+var jobKeepAlive = 25 * time.Second
+
+// runJob runs a command and waits for it. Meanwhile it starts the JSON answer
+// and adds a space (which JSON ignores) now and then, so the tunnel does not
+// cut a long command off. The caller writes the result as JSON to w.
+func (s *Server) runJob(w http.ResponseWriter, shell, cwd, command string, timeout time.Duration) shellexec.Result {
 	done := make(chan shellexec.Result, 1)
 	s.host.Jobs().Start(shell, cwd, command, timeout, func(r shellexec.Result) { done <- r })
 	s.host.Changed()
-	res := <-done
-	s.host.Changed()
-	return res
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	t := time.NewTicker(jobKeepAlive)
+	defer t.Stop()
+	for {
+		select {
+		case res := <-done:
+			s.host.Changed()
+			return res
+		case <-t.C:
+			_, _ = w.Write([]byte(" "))
+			_ = http.NewResponseController(w).Flush()
+		}
+	}
 }
 
 func jobErr(r shellexec.Result) error {
@@ -522,9 +540,9 @@ func (s *Server) handleMacroRun(w http.ResponseWriter, r *http.Request) {
 	for _, m := range cfg.Macros {
 		if m.ID == id {
 			home, _ := os.UserHomeDir()
-			res := s.runJob(cfg.Shell.ExecShell, home, m.Command, time.Duration(cfg.Shell.TimeoutSeconds)*time.Second)
+			res := s.runJob(w, cfg.Shell.ExecShell, home, m.Command, time.Duration(cfg.Shell.TimeoutSeconds)*time.Second)
 			s.audit("macro", m.ID, jobErr(res))
-			writeJSON(w, http.StatusOK, res)
+			_ = json.NewEncoder(w).Encode(res)
 			return
 		}
 	}

@@ -227,6 +227,9 @@ func OutputStdin(ctx context.Context, timeout time.Duration, stdin []byte, name 
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
 	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // it succeeded and left a background process behind
+	}
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return stdout.Bytes(), fmt.Errorf("%s: timed out after %s", name, timeout)

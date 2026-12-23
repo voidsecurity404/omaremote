@@ -679,11 +679,15 @@ func testWeb(t *testing.T, e *env) {
 		t.Fatalf("system after creating the PIN = %d", code)
 	}
 
+	// Setting a PIN signed the other session out.
+	if code, _, _ := do("GET", "/api/me", tok, nil); code != http.StatusUnauthorized {
+		t.Fatalf("other session survived a PIN change (%d)", code)
+	}
 	// Revoking sessions logs the panel out.
-	if code, _, _ := do("DELETE", "/api/sessions/all", tok, nil); code != 200 {
+	if code, _, _ := do("DELETE", "/api/sessions/all", fresh, nil); code != 200 {
 		t.Fatalf("revoke all = %d", code)
 	}
-	if code, _, _ := do("GET", "/api/system", tok, nil); code != http.StatusUnauthorized {
+	if code, _, _ := do("GET", "/api/system", fresh, nil); code != http.StatusUnauthorized {
 		t.Fatalf("revoked token still works (%d)", code)
 	}
 }

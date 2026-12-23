@@ -66,7 +66,9 @@ func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
 	maxAge := time.Duration(cfg.Security.InitDataMaxAgeMinutes) * time.Minute
 	user, err := auth.ValidateInitData(req.InitData, sec.BotToken, cfg.AdminID, maxAge, time.Now())
 	if err != nil {
-		if s.authLim.Fail(ip) {
+		// Expired initData carries a valid signature: a page left open for long,
+		// not an attack. Counting it would lock the admin out of a fresh login.
+		if !errors.Is(err, auth.ErrExpired) && s.authLim.Fail(ip) {
 			s.host.SecurityEvent("webapp", "login lockout for "+ip+" after repeated invalid attempts")
 		}
 		status := http.StatusUnauthorized
@@ -106,17 +108,8 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (s *Server) lockedOut(w http.ResponseWriter) bool {
-	if locked, until := s.host.PINLimiter().Locked("webapp"); locked {
-		writeErr(w, http.StatusTooManyRequests, "locked", s.t("err.too_many", until.Format("15:04")))
-		return true
-	}
-	return false
-}
-
-func (s *Server) failedFactor(w http.ResponseWriter, what string) {
-	lim := s.host.PINLimiter()
-	if lim.Fail("webapp") {
+func (s *Server) failedFactor(w http.ResponseWriter, what string, tripped bool) {
+	if tripped {
 		s.host.SecurityEvent("webapp", "second-factor lockout after repeated wrong "+what)
 	} else {
 		s.host.SecurityEvent("webapp", "wrong "+what)
@@ -130,9 +123,6 @@ func (s *Server) failedFactor(w http.ResponseWriter, what string) {
 
 // handleElevate checks a biometric secret or the PIN.
 func (s *Server) handleElevate(w http.ResponseWriter, r *http.Request) {
-	if s.lockedOut(w) {
-		return
-	}
 	var req struct {
 		PIN       string `json:"pin"`
 		Biometric string `json:"biometric"`
@@ -143,20 +133,24 @@ func (s *Server) handleElevate(w http.ResponseWriter, r *http.Request) {
 	}
 	sec := s.host.Store().Secrets()
 	what := "pin"
-	ok := false
-	switch {
-	case req.Biometric != "":
+	if req.Biometric != "" {
 		what = "biometric"
-		ok = auth.VerifyBiometric(req.Biometric, sec.BiometricHash)
-	case req.PIN != "":
-		ok = sec.PinHash != "" && auth.VerifyPIN(req.PIN, sec.PinHash)
 	}
-	if !ok {
-		s.audit("elevate", what, errors.New("rejected"))
-		s.failedFactor(w, what)
+	try := s.host.PINLimiter().Try("webapp", func() bool {
+		if what == "biometric" {
+			return auth.VerifyBiometric(req.Biometric, sec.BiometricHash)
+		}
+		return req.PIN != "" && sec.PinHash != "" && auth.VerifyPIN(req.PIN, sec.PinHash)
+	})
+	if try.Locked {
+		writeErr(w, http.StatusTooManyRequests, "locked", s.t("err.too_many", try.Until.Format("15:04")))
 		return
 	}
-	s.host.PINLimiter().Reset("webapp")
+	if !try.OK {
+		s.audit("elevate", what, errors.New("rejected"))
+		s.failedFactor(w, what, try.Tripped)
+		return
+	}
 	sess := session(r)
 	mins := s.host.Config().Security.ElevationMinutes
 	s.host.Sessions().Elevate(sess.Token, time.Duration(mins)*time.Minute)
@@ -243,6 +237,8 @@ func (s *Server) handlePinSet(w http.ResponseWriter, r *http.Request) {
 		go n.SendText(s.t("alert.pin_changed", "WebApp"))
 	}
 	sess := session(r)
+	// Whoever knew the old PIN must not stay signed in.
+	s.host.Sessions().RevokeOthers(sess.Token)
 	mins := s.host.Config().Security.ElevationMinutes
 	s.host.Sessions().Elevate(sess.Token, time.Duration(mins)*time.Minute)
 	sess, _ = s.host.Sessions().Get(sess.Token)
@@ -309,6 +305,17 @@ func (l *linkStore) add(path string) string {
 	}
 	l.links[tok] = linkEntry{path: path, expires: now.Add(5 * time.Minute)}
 	return tok
+}
+
+// peek looks a link up without using it (HEAD requests).
+func (l *linkStore) peek(tok string) (string, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e, ok := l.links[tok]
+	if !ok || time.Now().After(e.expires) {
+		return "", false
+	}
+	return e.path, true
 }
 
 func (l *linkStore) take(tok string) (string, bool) {

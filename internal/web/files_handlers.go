@@ -55,7 +55,12 @@ func (s *Server) handleFileLink(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDownloadLink(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.links.take(r.PathValue("token"))
+	// Download managers ask with HEAD first; that must not use the link up.
+	get := s.links.take
+	if r.Method == http.MethodHead {
+		get = s.links.peek
+	}
+	p, ok := get(r.PathValue("token"))
 	if !ok {
 		writeErr(w, http.StatusNotFound, "expired", s.t("err.link_expired"))
 		return
@@ -69,8 +74,16 @@ func (s *Server) handleDownloadLink(w http.ResponseWriter, r *http.Request) {
 		name := files.SafeName(filepath.Base(p)) + ".zip"
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+		if r.Method == http.MethodHead {
+			return
+		}
 		err := files.WriteZip(w, p, 4<<30)
 		s.audit("files.download", p+" (zip)", err)
+		if err != nil {
+			// The 200 is already out: break the connection, so the phone
+			// reports a failed download instead of keeping half an archive.
+			panic(http.ErrAbortHandler)
+		}
 		return
 	}
 	f, err := os.Open(p)
@@ -80,7 +93,9 @@ func (s *Server) handleDownloadLink(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": files.SafeName(filepath.Base(p))}))
-	s.audit("files.download", p, nil)
+	if r.Method != http.MethodHead {
+		s.audit("files.download", p, nil)
+	}
 	http.ServeContent(w, r, filepath.Base(p), st.ModTime(), f)
 }
 

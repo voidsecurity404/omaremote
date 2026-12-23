@@ -148,7 +148,9 @@ func (m *Manager) Create(cols, rows int) (*Session, error) {
 	m.mu.Lock()
 	m.sessions[s.id] = s
 	m.mu.Unlock()
-	go s.readLoop()
+	eof := make(chan struct{})
+	go s.readLoop(eof)
+	go s.waitLoop(eof)
 	m.changed()
 	return s, nil
 }
@@ -310,7 +312,12 @@ func (s *Session) ExitCode() int {
 	return s.exitCode
 }
 
-func (s *Session) readLoop() {
+// exitDrain is how long output is still read after the shell has exited while
+// a background job keeps the terminal open.
+const exitDrain = 500 * time.Millisecond
+
+func (s *Session) readLoop(eof chan<- struct{}) {
+	defer close(eof)
 	b := make([]byte, 32<<10)
 	for {
 		n, err := s.pty.Read(b)
@@ -340,10 +347,19 @@ func (s *Session) readLoop() {
 			}
 		}
 		if err != nil {
-			break
+			return
 		}
 	}
+}
+
+// waitLoop ends the session when the shell exits. It does not wait for the
+// terminal's end of file: a job left in the background keeps that open.
+func (s *Session) waitLoop(eof <-chan struct{}) {
 	err := s.cmd.Wait()
+	select {
+	case <-eof:
+	case <-time.After(exitDrain):
+	}
 	code := 0
 	if err != nil {
 		var ee *exec.ExitError

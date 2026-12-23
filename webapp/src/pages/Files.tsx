@@ -7,6 +7,10 @@ import { toast } from '../state'
 import { confirmDialog, download, haptic } from '../telegram'
 import type { FileEntry, Listing } from '../types'
 
+// Cloudflare refuses larger request bodies on its free tunnels.
+const TUNNEL_UPLOAD_MAX = 100 * 1000 * 1000
+const viaQuickTunnel = () => location.hostname.endsWith('.trycloudflare.com')
+
 const PATH_KEY = 'omaremote.filesPath'
 
 function icon(e: FileEntry): string {
@@ -129,6 +133,11 @@ export function FilesPage() {
     setUploading(files.length)
     let ok = 0
     for (const f of Array.from(files)) {
+      if (viaQuickTunnel() && f.size > TUNNEL_UPLOAD_MAX - 10000) {
+        toast(`${f.name}: ${t('files.tunnel_limit')}`, 'err')
+        setUploading(n => n - 1)
+        continue
+      }
       const form = new FormData()
       form.append('file', f, f.name)
       try {

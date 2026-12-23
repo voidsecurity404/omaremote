@@ -95,7 +95,7 @@ export function LogPage() {
     get<AuditEntry[]>('audit?limit=300').then(l => { setList(l ?? []); setError('') }).catch(e => setError(errorText(e)))
   }, 5000), [])
   if (!list && !error) return <Spinner />
-  const shown = (list ?? []).filter(e => source === 'all' || e.source === source).slice().reverse()
+  const shown = (list ?? []).filter(e => source === 'all' || e.source === source)
   return (
     <div class="page">
       <Segmented value={source} onChange={setSource} options={SOURCES.map(s => ({ value: s, label: t('log.' + s) }))} />

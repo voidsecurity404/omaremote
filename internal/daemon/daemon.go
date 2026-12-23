@@ -100,6 +100,7 @@ func New(log *slog.Logger) (*App, error) {
 	a.tun = tunnel.New(log.With("part", "tunnel"), a.onTunnel)
 	a.terms.OnChange = a.Changed
 	a.pwr.OnChange = func(*power.Pending) { a.Changed() }
+	a.pwr.OnScheduled = a.scheduledPower
 	return a, nil
 }
 
@@ -391,6 +392,19 @@ func (a *App) Panic(source string) {
 	a.Changed()
 }
 
+// scheduledPower records how a scheduled power action went, and tells the
+// admin when it failed: nobody is waiting for its answer.
+func (a *App) scheduledPower(action string, err error) {
+	a.auditLog.Add(audit.Entry{Source: audit.SourceSystem, Action: "power." + action, OK: err == nil})
+	if err == nil {
+		return
+	}
+	a.log.Warn("scheduled power action failed", "action", action, "err", err)
+	if n := a.Notifier(); n != nil {
+		go n.SendText("⚠️ " + i18n.T(a.Lang(), "power."+action) + ": " + htmlEsc(err.Error()))
+	}
+}
+
 // Changed schedules a status broadcast (debounced).
 func (a *App) Changed() {
 	a.mu.Lock()
@@ -535,6 +549,7 @@ func (a *App) HandleControl(ctx context.Context, cmd string, raw json.RawMessage
 		if err := a.store.UpdateSecrets(func(s *config.Secrets) error { s.PinHash = hash; return nil }); err != nil {
 			return nil, err
 		}
+		a.sessions.RevokeAll() // whoever knew the old PIN must not stay signed in
 		a.auditLog.Add(audit.Entry{Source: audit.SourcePanel, Action: "pin.set", OK: true})
 		if n := a.Notifier(); n != nil {
 			go n.SendText(i18n.T(a.Lang(), "alert.pin_changed", "panel"))

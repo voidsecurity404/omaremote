@@ -53,7 +53,9 @@ type Controller struct {
 	Before func(action string)
 	// OnChange is called whenever the schedule changes.
 	OnChange func(*Pending)
-	run      func(ctx context.Context, action string) error
+	// OnScheduled is called with the outcome of a scheduled action.
+	OnScheduled func(action string, err error)
+	run         func(ctx context.Context, action string) error
 }
 
 // New creates a controller.
@@ -93,7 +95,10 @@ func (c *Controller) Schedule(action string, delay time.Duration) (*Pending, err
 		c.pending, c.timer = nil, nil
 		c.mu.Unlock()
 		c.changed(nil)
-		_ = c.Run(context.Background(), action)
+		err := c.Run(context.Background(), action)
+		if c.OnScheduled != nil {
+			c.OnScheduled(action, err)
+		}
 	})
 	c.mu.Unlock()
 	c.changed(p)

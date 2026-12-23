@@ -23,6 +23,9 @@ func TestAnswersDeviceAttributesWithoutViewer(t *testing.T) {
 	if err != nil {
 		t.Skip("bash not found")
 	}
+	// An empty home: a ~/.bashrc that execs another shell (fish) would leave
+	// this bash script to a shell that cannot run it.
+	t.Setenv("HOME", t.TempDir())
 	m := NewManager(4, bash)
 	defer m.Close()
 	s, err := m.Create(80, 24)

@@ -166,6 +166,7 @@ const en: Dict = {
   'files.delete_q': 'Move "{1}" to the trash?',
   'files.deleted': 'Moved to trash',
   'files.uploaded': '{1} file(s) uploaded',
+  'files.tunnel_limit': 'larger than 100 MB, the limit of the Cloudflare tunnel',
   'files.new_folder': 'New folder',
   'files.folder_name': 'Folder name',
 
@@ -473,6 +474,7 @@ const ru: Dict = {
   'files.delete_q': 'Переместить «{1}» в корзину?',
   'files.deleted': 'Перемещено в корзину',
   'files.uploaded': 'Загружено файлов: {1}',
+  'files.tunnel_limit': 'больше 100 МБ — это предел туннеля Cloudflare',
   'files.new_folder': 'Новая папка',
   'files.folder_name': 'Имя папки',
 

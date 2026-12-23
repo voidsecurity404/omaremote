@@ -150,7 +150,12 @@ type Session struct {
 	Unlocked  bool
 	UserAgent string
 	IP        string
+
+	done chan struct{}
 }
+
+// Done is closed when the session ends (revoked, expired or replaced).
+func (s Session) Done() <-chan struct{} { return s.done }
 
 // Elevated reports whether a second factor was given recently.
 func (s Session) Elevated(now time.Time) bool { return now.Before(s.ElevatedUntil) }
@@ -194,7 +199,7 @@ func (s *Sessions) Create(userID int64, agent, ip string) *Session {
 		panic(err)
 	}
 	now := s.now()
-	sess := &Session{Token: base64.RawURLEncoding.EncodeToString(tok), UserID: userID, Created: now, LastSeen: now, UserAgent: truncate(agent, 160), IP: ip}
+	sess := &Session{Token: base64.RawURLEncoding.EncodeToString(tok), UserID: userID, Created: now, LastSeen: now, UserAgent: truncate(agent, 160), IP: ip, done: make(chan struct{})}
 	s.mu.Lock()
 	s.gcLocked(now)
 	if len(s.m) >= 32 { // cap: drop the stalest
@@ -204,7 +209,7 @@ func (s *Sessions) Create(userID int64, agent, ip string) *Session {
 				oldest = v
 			}
 		}
-		delete(s.m, oldest.Token)
+		s.dropLocked(oldest.Token)
 	}
 	s.m[sess.Token] = sess
 	s.mu.Unlock()
@@ -224,7 +229,7 @@ func (s *Sessions) Get(token string) (Session, bool) {
 		return Session{}, false
 	}
 	if now.Sub(sess.LastSeen) > s.idle || now.Sub(sess.Created) > s.lifetime {
-		delete(s.m, token)
+		s.dropLocked(token)
 		return Session{}, false
 	}
 	sess.LastSeen = now
@@ -249,7 +254,7 @@ func (s *Sessions) Revoke(id string) bool {
 	defer s.mu.Unlock()
 	for tok := range s.m {
 		if SessionID(tok) == id {
-			delete(s.m, tok)
+			s.dropLocked(tok)
 			return true
 		}
 	}
@@ -261,8 +266,32 @@ func (s *Sessions) RevokeAll() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := len(s.m)
-	s.m = map[string]*Session{}
+	for tok := range s.m {
+		s.dropLocked(tok)
+	}
 	return n
+}
+
+// RevokeOthers ends every session except the one with token keep.
+func (s *Sessions) RevokeOthers(keep string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for tok := range s.m {
+		if tok != keep {
+			s.dropLocked(tok)
+			n++
+		}
+	}
+	return n
+}
+
+// dropLocked forgets a session and tells whoever holds it (open WebSockets).
+func (s *Sessions) dropLocked(token string) {
+	if sess, ok := s.m[token]; ok {
+		delete(s.m, token)
+		close(sess.done)
+	}
 }
 
 // List describes live sessions.
@@ -291,7 +320,7 @@ func (s *Sessions) Count() int {
 func (s *Sessions) gcLocked(now time.Time) {
 	for tok, v := range s.m {
 		if now.Sub(v.LastSeen) > s.idle || now.Sub(v.Created) > s.lifetime {
-			delete(s.m, tok)
+			s.dropLocked(tok)
 		}
 	}
 }
@@ -386,6 +415,7 @@ func VerifyBiometric(secret, stored string) bool {
 
 // Limiter locks a key out after too many failures in a window.
 type Limiter struct {
+	tryMu   sync.Mutex // serialises Try
 	mu      sync.Mutex
 	fails   map[string][]time.Time
 	locked  map[string]time.Time
@@ -431,6 +461,31 @@ func (l *Limiter) Fail(key string) bool {
 		return true
 	}
 	return false
+}
+
+// Attempt is the outcome of Limiter.Try.
+type Attempt struct {
+	OK      bool      // check succeeded
+	Locked  bool      // key was locked out already; check did not run
+	Tripped bool      // this failure triggered a lockout
+	Until   time.Time // end of the lockout when Locked
+}
+
+// Try runs check unless key is locked out, and records the result. Attempts
+// run one at a time: with "is it locked?" and "record the failure" as
+// separate steps, many parallel guesses would all pass the first step before
+// any of them is counted.
+func (l *Limiter) Try(key string, check func() bool) Attempt {
+	l.tryMu.Lock()
+	defer l.tryMu.Unlock()
+	if locked, until := l.Locked(key); locked {
+		return Attempt{Locked: true, Until: until}
+	}
+	if check() {
+		l.Reset(key)
+		return Attempt{OK: true}
+	}
+	return Attempt{Tripped: l.Fail(key)}
 }
 
 // Reset clears failures after a success.

@@ -22,10 +22,14 @@ export function sessionToken() {
 }
 
 let authing: Promise<Me> | null = null
+// Telegram's initData never changes while the page is open: once it is too
+// old, asking again (every poll would) cannot succeed.
+let expired: ApiError | null = null
 
 /** Exchanges Telegram's signed initData for a session token. */
 export function authenticate(): Promise<Me> {
   if (authing) return authing
+  if (expired) return Promise.reject(expired)
   authing = (async () => {
     try {
       const data = initData()
@@ -36,7 +40,11 @@ export function authenticate(): Promise<Me> {
         body: JSON.stringify({ init_data: data }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new ApiError(res.status, body.error || 'auth', body.message || res.statusText)
+      if (!res.ok) {
+        const err = new ApiError(res.status, body.error || 'auth', body.message || res.statusText)
+        if (err.code === 'expired') expired = err
+        throw err
+      }
       token = body.token
       meStore.set(body as Me)
       return body as Me

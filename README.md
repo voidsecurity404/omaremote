@@ -49,7 +49,7 @@ Paste this into a terminal (bash, zsh or fish). It stops at the first failure: t
 
 ```bash
 bash -euo pipefail -c '
-ver=v0.1.2
+ver=v0.1.3
 file=omaremote-$ver-linux-$(uname -m).tar.gz
 base=https://github.com/voidsecurity404/omaremote/releases/download/$ver
 tmp=$(mktemp -d)

@@ -127,6 +127,11 @@ func Run(ctx context.Context, shell, cwd, command string, timeout time.Duration)
 	cmd.Stderr = &buf
 	cmd.Stdin = nil
 	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		// The command itself succeeded; something it left in the background
+		// ("app &") still holds the output open.
+		err = nil
+	}
 	res := Result{Output: buf.b.String(), Duration: time.Since(start).Round(time.Millisecond), Truncated: buf.truncated}
 	if err != nil {
 		var ee *exec.ExitError

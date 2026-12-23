@@ -192,18 +192,22 @@ func (m *Manager) runOnce(ctx context.Context, bin, localAddr, healthPath string
 		return err
 	}
 	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
 
 	urlCh := make(chan string, 1)
 	regCh := make(chan struct{}, 1)
 	var lastLine string
 	var lineMu sync.Mutex
 	go func() {
+		// Wait closes the pipe, so it must come after the last line was read.
+		defer func() {
+			_, _ = io.Copy(io.Discard, stderr)
+			exited <- cmd.Wait()
+		}()
 		sc := bufio.NewScanner(stderr)
 		sc.Buffer(make([]byte, 64<<10), 1<<20)
 		for sc.Scan() {
 			line := sc.Text()
-			if strings.Contains(line, " ERR ") || strings.Contains(line, "error") {
+			if isFailure(line) {
 				lineMu.Lock()
 				lastLine = line
 				lineMu.Unlock()
@@ -279,8 +283,8 @@ func (m *Manager) runOnce(ctx context.Context, bin, localAddr, healthPath string
 	m.log.Info("tunnel ready", "url", base)
 
 	// Watch: restart when the tunnel stops answering for a few minutes.
-	fails := 0
-	t := time.NewTicker(90 * time.Second)
+	dog := newWatchdog(time.Now())
+	t := time.NewTicker(watchTick)
 	defer t.Stop()
 	for {
 		select {
@@ -289,21 +293,80 @@ func (m *Manager) runOnce(ctx context.Context, bin, localAddr, healthPath string
 		case <-ctx.Done():
 			return nil
 		case <-t.C:
-			if probe(ctx, base+healthPath) == nil {
-				fails = 0
+			if !dog.due(time.Now()) {
+				continue
+			}
+			err := probe(ctx, base+healthPath)
+			restart := dog.result(err == nil, time.Now())
+			if err == nil {
 				if st := m.State(); st.Error != "" {
 					m.set(State{State: core.TunnelReady, URL: base})
 				}
 				continue
 			}
-			fails++
-			if fails >= 4 {
+			if restart {
 				cancel()
 				<-exited
 				return errors.New("tunnel stopped answering; restarting")
 			}
 		}
 	}
+}
+
+// isFailure reports whether a cloudflared log line explains a failure. Its
+// final message ("failed to request quick Tunnel: …") carries no level.
+func isFailure(line string) bool {
+	return strings.Contains(line, " ERR ") || strings.Contains(line, "error") || strings.HasPrefix(line, "failed to ")
+}
+
+const (
+	watchTick   = 10 * time.Second
+	watchNormal = 90 * time.Second // between probes of a healthy tunnel
+	watchFails  = 4
+	wakeFails   = 6 // probes every tick after a wake-up: about a minute
+)
+
+// watchdog decides when to probe the tunnel and when to give up on it. After
+// the computer slept the tunnel is often dead, so it is checked at once and
+// in quick succession instead of over several minutes.
+type watchdog struct {
+	lastTick time.Time // wall clock: the monotonic one stops during sleep
+	next     time.Time
+	fails    int
+	woke     bool
+}
+
+func newWatchdog(now time.Time) *watchdog {
+	now = now.Round(0)
+	return &watchdog{lastTick: now, next: now.Add(watchNormal)}
+}
+
+// due is called every tick and reports whether to probe now.
+func (d *watchdog) due(now time.Time) bool {
+	now = now.Round(0)
+	if now.Sub(d.lastTick) > watchTick+45*time.Second {
+		d.woke, d.fails, d.next = true, 0, now
+	}
+	d.lastTick = now
+	return !now.Before(d.next)
+}
+
+// result records a probe and reports whether the tunnel must be restarted.
+func (d *watchdog) result(ok bool, now time.Time) bool {
+	now = now.Round(0)
+	d.lastTick = now // a slow probe is not sleep
+	if ok {
+		d.fails, d.woke = 0, false
+		d.next = now.Add(watchNormal)
+		return false
+	}
+	d.fails++
+	if d.woke {
+		d.next = now
+		return d.fails >= wakeFails
+	}
+	d.next = now.Add(watchNormal)
+	return d.fails >= watchFails
 }
 
 func trimLog(s string) string {

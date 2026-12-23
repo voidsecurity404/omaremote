@@ -398,7 +398,6 @@ func (b *Bot) stranger(from *tg.User, chat tg.Chat, text string) {
 		}()
 	}
 	detail := fmt.Sprintf("%s id=%d chat=%s:%d", who, id, chat.Type, chat.ID)
-	b.host.Audit().Add(audit.Entry{Source: audit.SourceBot, Action: "unauthorized", Detail: detail + " " + text, OK: false, User: id})
 	b.mu.Lock()
 	last, seen := b.strangers[id]
 	if seen && time.Since(last) < 10*time.Minute {
@@ -407,6 +406,9 @@ func (b *Bot) stranger(from *tg.User, chat tg.Chat, text string) {
 	}
 	b.strangers[id] = time.Now()
 	b.mu.Unlock()
+	// Logged as rarely as reported: otherwise a stranger could push the
+	// admin's own entries out of the log by flooding the bot.
+	b.host.Audit().Add(audit.Entry{Source: audit.SourceBot, Action: "unauthorized", Detail: detail + " " + text, OK: false, User: id})
 	if b.host.Config().Alerts.Unauthorized {
 		_ = b.SendText(b.t("alert.stranger", esc(who), id, esc(trimTo(text, 200))))
 	}

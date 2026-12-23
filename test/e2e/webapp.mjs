@@ -205,12 +205,12 @@ const dicts = {}
   }
 }
 // Visible text of the page, without user data (terminal output, file names,
-// log details, input values), checked for untranslated text: a catalog key
+// log details, media and window titles, input values), checked for untranslated text: a catalog key
 // shown as is, or an Uzbek word left behind.
 async function untranslated(lang) {
   const text = await evaluate(`(() => {
     const c = document.querySelector('#app, body').cloneNode(true)
-    c.querySelectorAll('.xterm, .term, .file-list, .log, .mono, input, textarea, .toasts').forEach(e => e.remove())
+    c.querySelectorAll('.xterm, .term, .file-list, .log, .mono, .player-title, .player .muted, .win-title, select.target option:not([value=""]), .hero-sub + .hero-sub, input, textarea, .toasts').forEach(e => e.remove())
     return c.innerText })()`)
   // Only dotted keys: one-word keys ("on", "delete") are ordinary words.
   const keys = Object.keys(dicts.en).filter(k => k.includes('.') && new RegExp('(^|[^\\w.])' + k.replace(/\./g, '\\.') + '($|[^\\w.])').test(text))

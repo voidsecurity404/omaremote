@@ -283,8 +283,8 @@ func Open(dir string) (*Store, error) {
 	if err := paths.EnsureDir(dir); err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, cfg: Default()}
-	if err := readJSON(filepath.Join(dir, "config.json"), &s.cfg); err != nil && !errors.Is(err, os.ErrNotExist) {
+	s := &Store{dir: dir}
+	if err := readConfig(filepath.Join(dir, "config.json"), &s.cfg); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("config.json: %w", err)
 	}
 	if err := readJSON(filepath.Join(dir, "secrets.json"), &s.secrets); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -311,9 +311,9 @@ func Open(dir string) (*Store, error) {
 
 // Reload rereads both files from disk (after an external edit).
 func (s *Store) Reload() error {
-	cfg := Default()
+	var cfg Config
 	var sec Secrets
-	if err := readJSON(filepath.Join(s.dir, "config.json"), &cfg); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := readConfig(filepath.Join(s.dir, "config.json"), &cfg); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	if err := readJSON(filepath.Join(s.dir, "secrets.json"), &sec); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -397,6 +397,20 @@ func (s *Store) writeConfig() error {
 
 func (s *Store) writeSecrets() error {
 	return writeJSON(filepath.Join(s.dir, "secrets.json"), s.secrets)
+}
+
+// readConfig reads path over the defaults. The default macros are set aside
+// first: decoding into a filled slice reuses its elements, so a saved macro
+// without an icon would pick up the icon of the default in its place.
+func readConfig(path string, c *Config) error {
+	*c = Default()
+	macros := c.Macros
+	c.Macros = nil
+	err := readJSON(path, c)
+	if c.Macros == nil {
+		c.Macros = macros
+	}
+	return err
 }
 
 func readJSON(path string, v any) error {
