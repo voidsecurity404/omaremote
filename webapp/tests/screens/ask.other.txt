@@ -1,0 +1,44 @@
+           Claude Code v2.1.358
+ ▐▛███▛█   Opus 5.6 with medium effort
+▝▜██████▀  Claude Pro
+ ▝▝   ▝▝   /…/scratchpad/menu/pask
+
+
+❯ /context
+  ⎿  Context usage
+     ⛀ ⛀ ⛀ ⛀ ⛀   Opus 5.6
+     ⛀ ⛶ ⛶ ⛶ ⛶   claude-opus-5-6
+     ⛶ ⛶ ⛶ ⛶ ⛶   38k/400k tokens (10%)
+     ⛶ ⛶ ⛶ ⛶ ⛶
+     ⛶ ⛶ ⛶ ⛝ ⛝   Estimated tokens by category
+                 ⛁ System prompt: 3.3k (0.8%)
+                 ⛁ System tools: 10k (2%)
+                 ⛁ MCP tools: 7.5k (2%)
+                 ⛁ MCP server instructions:
+                   2.7k (0.7%)
+                 ⛁ Skills: 9.3k (2%)
+                 ⛁ Messages: 5.3k (1%)
+                 ⛶ Free space: 329k (82%)
+                 ⛝ Autocompact buffer: 33k (8%)
+
+     Auto-compact window:  auto (400k tokens)
+
+     121 MCP tools (loaded on-demand) · 56
+     skills
+     /context all to expand
+
+❯ Use the AskUserQuestion tool to ask one
+  question: which color (red, green)
+
+────────────────────────────────────────────────
+  Ask · Color
+
+  Which color do you want?
+    1. Red
+       Choose red
+    2. Green
+       Choose green
+  ❯ 3. Type something else
+
+  enter to submit · ctrl+g to edit in
+  Omarchy-launch-editor · esc to cancel

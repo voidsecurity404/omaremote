@@ -19,6 +19,7 @@ import (
 	"omaremote/internal/audit"
 	"omaremote/internal/auth"
 	"omaremote/internal/bot"
+	"omaremote/internal/changes"
 	"omaremote/internal/config"
 	"omaremote/internal/control"
 	"omaremote/internal/core"
@@ -81,6 +82,7 @@ type App struct {
 	claude  claudeKeeper
 	tasks   *tasks.Manager
 	history *sysinfo.History
+	changes *changes.Store
 }
 
 // New opens the stores. Run starts everything.
@@ -110,6 +112,7 @@ func New(log *slog.Logger) (*App, error) {
 		encrypted: power.DiskEncrypted(),
 	}
 	a.tasks = tasks.New(filepath.Join(paths.StateDir(), "tasks.json"), a.taskEnv(), log.With("part", "tasks"))
+	a.changes = changes.Open(filepath.Join(paths.StateDir(), "claude-changes"))
 	a.history = sysinfo.NewHistory(filepath.Join(paths.StateDir(), "history.json"))
 	a.tun = tunnel.New(log.With("part", "tunnel"), a.onTunnel)
 	a.terms.OnChange = a.Changed
@@ -348,6 +351,7 @@ func (a *App) Power() *power.Controller     { return a.pwr }
 func (a *App) Terminals() *terminal.Manager { return a.terms }
 func (a *App) Jobs() *shellexec.Runner      { return a.jobs }
 func (a *App) History() *sysinfo.History    { return a.history }
+func (a *App) Changes() *changes.Store      { return a.changes }
 func (a *App) Sys() *sysinfo.Sampler        { return a.sys }
 func (a *App) Recorder() *screen.Recorder   { return a.rec }
 func (a *App) Sessions() *auth.Sessions     { return a.sessions }

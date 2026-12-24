@@ -8,6 +8,7 @@ import (
 
 	"omaremote/internal/audit"
 	"omaremote/internal/auth"
+	"omaremote/internal/changes"
 	"omaremote/internal/config"
 	"omaremote/internal/power"
 	"omaremote/internal/screen"
@@ -128,6 +129,8 @@ type Host interface {
 	RestartClaude(source string, fresh bool)
 	// ClaudeDirs lists folders to work in, the latest first.
 	ClaudeDirs() []ClaudeDir
+	// Changes holds what the files Claude edits looked like before.
+	Changes() *changes.Store
 	Jobs() *shellexec.Runner
 	Tasks() *tasks.Manager
 	History() *sysinfo.History

@@ -51,6 +51,9 @@ export interface ExecResult { output: string; exit_code: number; duration: numbe
 export interface TermInfo { id: string; title: string; kind: string; created: string; clients: number; exited: boolean; exit_code: number; cols: number; rows: number }
 
 /** The Claude Code session the daemon keeps running; id is its terminal. */
+/** A file Claude edited, compared with what it was. */
+export interface Change { id: string; path: string; time: string; kind: 'new' | 'edited' | 'deleted'; added: number; removed: number; too_big: boolean; undone: boolean; diff?: string; cut?: boolean }
+
 export interface ClaudeState { enabled: boolean; id: string; dir: string; error: string }
 
 export interface Macro { id: string; name: string; icon?: string; command: string; confirm?: boolean }

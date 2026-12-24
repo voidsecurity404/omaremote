@@ -17,9 +17,10 @@ import (
 // it runs on certain events. They are given to the kept session only, on its
 // command line, so the user's own settings and other sessions are untouched.
 //
-// Two things come from them: a message in the chat when Claude has finished
-// or needs an answer while nobody is looking, and the id of the conversation,
-// so that it goes on after the computer or omaremote restarts.
+// Three things come from them: a message in the chat when Claude has finished
+// or needs an answer while nobody is looking, the id of the conversation, so
+// that it goes on after the computer or omaremote restarts, and which file is
+// about to be edited, so that the change can be shown and taken back.
 
 // ClaudeEvent is the part of a hook's input the daemon uses.
 type ClaudeEvent struct {
@@ -31,6 +32,10 @@ type ClaudeEvent struct {
 	Error    string `json:"error,omitempty"`                  // StopFailure
 	Type     string `json:"notification_type,omitempty"`      // Notification
 	Message  string `json:"message,omitempty"`                // Notification
+	Tool     struct {
+		File     string `json:"file_path,omitempty"`
+		Notebook string `json:"notebook_path,omitempty"`
+	} `json:"tool_input"` // PreToolUse
 }
 
 // claudeEvents are the hooks that are asked for.
@@ -45,13 +50,17 @@ func claudeSettings(exe string) string {
 		Async   bool   `json:"async"`
 	}
 	type group struct {
-		Hooks []hook `json:"hooks"`
+		Matcher string `json:"matcher,omitempty"`
+		Hooks   []hook `json:"hooks"`
 	}
 	h := hook{Type: "command", Command: "'" + strings.ReplaceAll(exe, "'", `'\''`) + "' claude-event", Timeout: 10, Async: true}
 	hooks := map[string][]group{}
 	for _, e := range claudeEvents {
 		hooks[e] = []group{{Hooks: []hook{h}}}
 	}
+	// Claude waits for this one: the copy has to be made before the edit.
+	h.Async = false
+	hooks["PreToolUse"] = []group{{Matcher: "Edit|MultiEdit|Write|NotebookEdit", Hooks: []hook{h}}}
 	b, _ := json.Marshal(map[string]any{"hooks": hooks})
 	return string(b)
 }
@@ -172,6 +181,14 @@ func (a *App) claudeEvent(raw json.RawMessage) error {
 	}
 	k.mu.Unlock()
 
+	if e.Event == "PreToolUse" {
+		if p := e.Tool.File + e.Tool.Notebook; p != "" {
+			if err := a.changes.Before(p); err != nil {
+				a.log.Warn("cannot keep a file's old version", "err", err)
+			}
+		}
+		return nil
+	}
 	text := a.claudeNotice(e)
 	if text == "" || cfg.NoNotify {
 		return nil

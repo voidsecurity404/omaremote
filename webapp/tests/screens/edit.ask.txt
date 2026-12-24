@@ -1,0 +1,44 @@
+
+           Claude Code v2.1.358
+ ▐▛███▛█   Opus 5.6 with medium effort
+▝▜██████▀  Claude Pro
+ ▝▝   ▝▝   /…/scratchpad/menu/pedit
+
+
+❯ Create a file notes.txt with three short
+  lines using the Write tool
+
+● Write(notes.txt)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────
+ Create file
+ notes.txt
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  1 First note.
+  2 Second note.
+  3 Third note.
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to create notes.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits
+      (auto-approve file edits and common file
+      commands) for this session (shift+tab)
+   3. No
+
+ tab to amend · esc to cancel

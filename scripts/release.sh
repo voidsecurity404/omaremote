@@ -10,7 +10,7 @@
 # commit that, then publish the plugin repository (make plugin-repo).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-VERSION=${VERSION:-$(git -C "$ROOT" describe --tags --dirty 2>/dev/null || echo 1.5.0)}
+VERSION=${VERSION:-$(git -C "$ROOT" describe --tags --dirty 2>/dev/null || echo 1.6.0)}
 COMMIT=$(git -C "$ROOT" rev-parse --short HEAD)
 OUT="$ROOT/dist"
 rm -rf "$OUT"

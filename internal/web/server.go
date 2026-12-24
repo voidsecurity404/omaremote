@@ -180,6 +180,10 @@ func (s *Server) routes() http.Handler {
 	elevated("POST /api/claude/dir", s.handleClaudeDir)
 	api("GET /api/claude/prompts", s.handlePrompts)
 	elevated("PUT /api/claude/prompts", s.handlePromptsSave)
+	api("GET /api/claude/changes", s.handleChanges)
+	elevated("GET /api/claude/changes/{id}", s.handleChange)
+	elevated("POST /api/claude/changes/{id}/{what}", s.handleChangeUndo)
+	elevated("POST /api/claude/changes/accept", s.handleChangesAccept)
 
 	api("GET /api/tasks", s.handleTasks)
 	elevated("POST /api/tasks", s.handleTaskStart)

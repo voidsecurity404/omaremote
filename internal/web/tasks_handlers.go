@@ -185,3 +185,41 @@ func (s *Server) handlePromptsSave(w http.ResponseWriter, r *http.Request) {
 	_, err := s.host.Store().Update(func(c *config.Config) error { c.Prompts = list; return nil })
 	s.done(w, "claude.prompts", strconv.Itoa(len(list)), s.host.Config().Prompts, err)
 }
+
+// The files Claude edited, compared with what they were before.
+func (s *Server) handleChanges(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.host.Changes().List(r.Context()))
+}
+
+func (s *Server) handleChange(w http.ResponseWriter, r *http.Request) {
+	c, err := s.host.Changes().Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+func (s *Server) handleChangeUndo(w http.ResponseWriter, r *http.Request) {
+	var do func(string) (string, error)
+	switch r.PathValue("what") {
+	case "undo":
+		do = s.host.Changes().Undo
+	case "redo":
+		do = s.host.Changes().Redo
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	path, err := do(r.PathValue("id"))
+	s.done(w, "claude."+r.PathValue("what"), path, map[string]bool{"ok": true}, err)
+}
+
+func (s *Server) handleChangesAccept(w http.ResponseWriter, r *http.Request) {
+	var ids []string
+	if err := readJSON(r, &ids); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.done(w, "claude.accept", strconv.Itoa(len(ids)), map[string]bool{"ok": true}, s.host.Changes().Accept(ids))
+}

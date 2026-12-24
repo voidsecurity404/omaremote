@@ -1,0 +1,44 @@
+
+           Claude Code v2.1.358
+ ▐▛███▛█   Opus 5.6 with medium effort
+▝▜██████▀  Claude Pro
+ ▝▝   ▝▝   /…/scratchpad/menu/pedit
+
+
+❯ /model
+  ⎿  Kept model as Opus 5.6
+
+❯ /context
+  ⎿  Context usage
+     ⛀ ⛀ ⛀ ⛀ ⛀   Opus 5.6
+     ⛀ ⛶ ⛶ ⛶ ⛶   claude-opus-5-6
+     ⛶ ⛶ ⛶ ⛶ ⛶   38.1k/400k tokens (10%)
+     ⛶ ⛶ ⛶ ⛶ ⛶
+     ⛶ ⛶ ⛶ ⛝ ⛝   Estimated tokens by category
+                 ⛁ System prompt: 3.3k (0.8%)
+                 ⛁ System tools: 10k (2%)
+                 ⛁ MCP tools: 7.5k (2%)
+                 ⛁ MCP server instructions:
+                   2.7k (0.7%)
+                 ⛁ Skills: 9.3k (2%)
+                 ⛁ Messages: 5.4k (1%)
+                 ⛶ Free space: 328.9k (82%)
+                 ⛝ Autocompact buffer: 33k (8%)
+
+     Auto-compact window:  auto (400k tokens)
+
+     121 MCP tools (loaded on-demand) · 56
+     skills
+     /context all to expand
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

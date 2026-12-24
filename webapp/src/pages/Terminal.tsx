@@ -4,11 +4,13 @@ import '@xterm/xterm/css/xterm.css'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, del, elevate, errorText, get, openSocket, post, put, syncSession, uploadFile } from '../api'
+import { readScreen, sameAsk, type Ask, type ClaudeScreen } from '../claudeScreen'
 import { Button, Empty, Sheet, Spinner } from '../components/ui'
 import { t } from '../i18n'
 import { toast, copyText } from '../state'
 import { confirmDialog, haptic, toggleFullscreen } from '../telegram'
 import type { TermInfo } from '../types'
+import { ChangesSheet, useChanges } from './Changes'
 
 const FONT_KEY = 'omaremote.termFont'
 
@@ -161,6 +163,12 @@ function touchWheel(host: HTMLElement, x: XTerm): () => void {
   }
 }
 
+/** The rows on the screen right now. */
+function screenRows(x: XTerm): string[] {
+  const b = x.buffer.active
+  return Array.from({ length: x.rows }, (_, i) => b.getLine(b.baseY + i)?.translateToString(true) ?? '')
+}
+
 /** What the terminal shows and has kept, as plain text. */
 function termText(x: XTerm): string {
   const b = x.buffer.active
@@ -269,6 +277,42 @@ export function TermView({ id, onExit, claude, toolbar }: { id: string; onExit: 
     if (claude && s?.readyState === WebSocket.OPEN) s.send(JSON.stringify({ t: 'watch', on: looking.current && document.visibilityState === 'visible' }))
   }
 
+  const [seen, setSeen] = useState<ClaudeScreen>({ working: false, ask: null })
+  const changes = useChanges()
+  const [showChanges, setShowChanges] = useState(false)
+  // Files change while Claude works: look again when it stops or asks.
+  useEffect(() => { if (claude && state === 'open' && !seen.working) void changes.refresh() }, [claude, state, seen.working, !!seen.ask])
+
+  // Answers the question on the screen. It is read again first: a tap meant
+  // for one question must never answer the next.
+  const answer = async (ask: Ask, i: number) => {
+    const now = () => (term.current ? readScreen(screenRows(term.current)).ask : null)
+    const cur = now()
+    if (!cur || !sameAsk(ask, cur)) return
+    haptic.tap()
+    const o = cur.options[i]
+    if (o.n > 0 && o.n < 10 && !cur.enter) {
+      send(String(o.n))
+      return
+    }
+    const steps = i - cur.at
+    for (let k = 0; k < Math.abs(steps); k++) {
+      send(steps > 0 ? '\x1b[B' : '\x1b[A')
+      await new Promise(r => setTimeout(r, 40))
+    }
+    // Enter only once the ❯ is seen at the right place.
+    for (let k = 0; k < 40; k++) {
+      const a = now()
+      if (!a || !sameAsk(ask, a)) return
+      if (a.at === i) {
+        send('\r')
+        return
+      }
+      await new Promise(r => setTimeout(r, 50))
+    }
+    toast(t('claude.ask_failed'), 'err')
+  }
+
   const showText = async () => {
     const screen = term.current ? termText(term.current) : ''
     let answer = ''
@@ -322,6 +366,21 @@ export function TermView({ id, onExit, claude, toolbar }: { id: string; onExit: 
     try { f.fit() } catch { /* not visible yet */ }
     x.onData(d => send(applyMod(d)))
     const untouch = touchWheel(host.current!, x)
+
+    // Claude redraws in pieces: a reading counts when the next one agrees.
+    let last = ''
+    let look = 0
+    const read = () => {
+      look = 0
+      const s = readScreen(screenRows(x))
+      const j = JSON.stringify(s)
+      if (j === last) setSeen(old => (JSON.stringify(old) === j ? old : s))
+      else {
+        last = j
+        look = window.setTimeout(read, 120)
+      }
+    }
+    if (claude) x.onWriteParsed(() => { if (!look) look = window.setTimeout(read, 120) })
 
     let disposed = false
     let connecting = false
@@ -443,6 +502,7 @@ export function TermView({ id, onExit, claude, toolbar }: { id: string; onExit: 
     return () => {
       disposed = true
       clearTimeout(timer)
+      clearTimeout(look)
       reconnectNow.current = () => {}
       document.removeEventListener('visibilitychange', onVis)
       ro.disconnect()
@@ -496,14 +556,15 @@ export function TermView({ id, onExit, claude, toolbar }: { id: string; onExit: 
   }
 
   return (
-    <div class="term-wrap">
+    <div class={`term-wrap ${claude ? 'claude' : ''}`}>
       <div class="term-toolbar">
         {state === 'closed' ? (
           <button type="button" class={`term-state ${state}`} onClick={() => reconnectNow.current()}>{t('term.closed')} · {t('term.reconnect')}</button>
         ) : (
-          <span class={`term-state ${state}`}>{t('term.' + state)}</span>
+          <span class={`term-state ${state}`} title={t('term.' + state)}>{t('term.' + state)}</span>
         )}
         {toolbar}
+        {claude && changes.list.length > 0 && <button type="button" class="icon-btn changes-btn" onClick={() => { setShowChanges(true); void changes.refresh() }} title={t('changes.title')} aria-label={t('changes.title')}>✏️ {changes.list.length}</button>}
         <span class="spacer" />
         <button type="button" class="icon-btn" onClick={() => setFont(f => Math.max(9, f - 1))} title="A-">A−</button>
         <button type="button" class="icon-btn" onClick={() => setFont(f => Math.min(22, f + 1))} title="A+">A+</button>
@@ -511,7 +572,10 @@ export function TermView({ id, onExit, claude, toolbar }: { id: string; onExit: 
         <button type="button" class="icon-btn" onClick={paste} title={t('term.paste')}>📋</button>
         <button type="button" class="icon-btn" onClick={() => { if (!toggleFullscreen()) toast(t('term.no_fullscreen')) }} title="⛶">⛶</button>
       </div>
-      <div class="term-host" ref={host} onClick={() => term.current?.focus()} />
+      <div class="term-stage">
+        <div class="term-host" ref={host} onClick={() => term.current?.focus()} />
+        {seen.ask && state === 'open' && <AskPanel key={seen.ask.title + seen.ask.detail + seen.ask.options.map(o => o.label).join()} ask={seen.ask} onPick={answer} />}
+      </div>
       <div class="keybar">
         {keys.map(k => (
           <button type="button" class={`key ${k.mod && mod === k.mod ? 'on' : ''}`} onPointerDown={e => e.preventDefault()} onClick={() => key(k)}>
@@ -519,7 +583,8 @@ export function TermView({ id, onExit, claude, toolbar }: { id: string; onExit: 
           </button>
         ))}
       </div>
-      {claude && <Composer onSend={submit} />}
+      {claude && <Composer onSend={submit} working={seen.working && state === 'open'} asking={!!seen.ask} onStop={() => { haptic.tap(); send('\x1b') }} />}
+      {showChanges && <ChangesSheet list={changes.list} onClose={() => setShowChanges(false)} onChange={changes.refresh} />}
       <Sheet open={!!texts} onClose={() => setTexts(null)} title={`📄 ${t('term.text')}`}>
         {texts && (
           <div class="sheet-body">
@@ -540,7 +605,39 @@ export function TermView({ id, onExit, claude, toolbar }: { id: string; onExit: 
 
 const DRAFT_KEY = 'omaremote.claudeDraft'
 
-function Composer({ onSend }: { onSend: (text: string) => boolean }) {
+/** Claude's question with a big button for every answer. It lies over the
+ * question itself, so the terminal keeps its size. */
+function AskPanel({ ask, onPick }: { ask: Ask; onPick: (ask: Ask, i: number) => Promise<void> }) {
+  const [small, setSmall] = useState(false)
+  const [busy, setBusy] = useState(false)
+  // It may appear under a finger that was going elsewhere.
+  const born = useRef(Date.now())
+  const pick = async (i: number) => {
+    if (busy || Date.now() - born.current < 400) return
+    setBusy(true)
+    await onPick(ask, i)
+    window.setTimeout(() => setBusy(false), 300)
+  }
+  return (
+    <div class={`ask ${small ? 'small' : ''}`}>
+      <button type="button" class="ask-title" onClick={() => setSmall(s => !s)} aria-expanded={!small}>
+        <span>{ask.title || t('claude.ask')}</span><span class="ask-fold">{small ? '▴' : '▾'}</span>
+      </button>
+      {!small && ask.detail && <pre class="ask-detail">{ask.detail}</pre>}
+      {!small && ask.options.map((o, i) => (
+        <button type="button" class={`ask-option ${i === ask.at ? 'at' : ''}`} disabled={busy} onClick={() => pick(i)}>
+          {o.checked !== undefined && <span class="ask-tick">{o.checked ? '☑' : '☐'}</span>}
+          <span><b>{o.label}</b>{o.hint && <small>{o.hint}</small>}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// Claude Code's own commands, sent with one tap.
+const COMMANDS = ['compact', 'model', 'rewind', 'context', 'review', 'init']
+
+function Composer({ onSend, working, asking, onStop }: { onSend: (text: string) => boolean; working: boolean; asking: boolean; onStop: () => void }) {
   // Kept until sent: the phone may close the panel at any moment.
   const [text, setText] = useState(() => localStorage.getItem(DRAFT_KEY) ?? '')
   const [busy, setBusy] = useState(false)
@@ -597,6 +694,11 @@ function Composer({ onSend }: { onSend: (text: string) => boolean }) {
       <button type="button" class="attach" onClick={openPrompts} aria-label={t('claude.prompts')} title={t('claude.prompts')}>⚡</button>
       <Sheet open={!!prompts} onClose={() => setPrompts(null)} title={`⚡ ${t('claude.prompts')}`}>
         <div class="sheet-body">
+          <div class="commands">
+            {COMMANDS.map(c => (
+              <button type="button" disabled={asking} onClick={() => { if (onSend('/' + c)) { haptic.tap(); setPrompts(null) } }}><b>/{c}</b><small>{t('claude.cmd_' + c)}</small></button>
+            ))}
+          </div>
           {prompts?.map((p, i) => (
             <div class="prompt">
               <button type="button" onClick={() => { haptic.tap(); setText(v => (v.trim() ? `${v.trimEnd()}\n${p}` : p)); setPrompts(null) }}>{p}</button>
@@ -608,7 +710,9 @@ function Composer({ onSend }: { onSend: (text: string) => boolean }) {
         </div>
       </Sheet>
       <textarea ref={box} rows={1} value={text} placeholder={t('claude.placeholder')} onInput={e => setText((e.target as HTMLTextAreaElement).value)} />
-      <button type="button" class="send" disabled={busy || !text.trim()} onPointerDown={e => e.preventDefault()} onClick={submit} aria-label={t('claude.send')} title={t('claude.send')}>➤</button>
+      {working && !text.trim() ? (
+        <button type="button" class="send stop" onPointerDown={e => e.preventDefault()} onClick={onStop} aria-label={t('claude.stop')} title={t('claude.stop')}>⏹</button>
+      ) : <button type="button" class="send" disabled={busy || !text.trim()} onPointerDown={e => e.preventDefault()} onClick={submit} aria-label={t('claude.send')} title={t('claude.send')}>➤</button>}
     </div>
   )
 }

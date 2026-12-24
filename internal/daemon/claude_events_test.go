@@ -125,3 +125,30 @@ func TestClaudeNotices(t *testing.T) {
 		t.Fatal("restarted by the message setting")
 	}
 }
+
+func TestClaudeEditsCanBeTakenBack(t *testing.T) {
+	e := start(t)
+	cmd, log := argsClaude(t, e)
+	setClaude(t, e, config.ClaudeConfig{Enabled: true, Dir: t.TempDir(), Command: cmd})
+	st := waitClaude(t, e, "running", running)
+	f := filepath.Join(t.TempDir(), "a.txt")
+	_ = os.WriteFile(f, []byte("old\n"), 0o644)
+	ev := ClaudeEvent{Terminal: st.ID, Event: "PreToolUse"}
+	ev.Tool.File = f
+	e.claudeEvent(ev)
+	_ = os.WriteFile(f, []byte("new\n"), 0o644)
+	l := e.app.Changes().List(context.Background())
+	if len(l) != 1 || l[0].Added != 1 || l[0].Removed != 1 {
+		t.Fatalf("%+v", l)
+	}
+	if _, err := e.app.Changes().Undo(l[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(f); string(b) != "old\n" {
+		t.Fatalf("%q", b)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if a := lastRun(log); !strings.Contains(a, `"PreToolUse":[{"matcher":"Edit|`) || !strings.Contains(a, `"async":false`) {
+		t.Fatalf("hook not asked for: %s", a)
+	}
+}

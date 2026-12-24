@@ -3,7 +3,7 @@ package version
 
 // Set with -ldflags "-X omaremote/internal/version.Version=..."
 var (
-	Version = "1.5.0-dev"
+	Version = "1.6.0-dev"
 	Commit  = "unknown"
 )
 

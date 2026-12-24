@@ -1,0 +1,44 @@
+
+           Claude Code v2.1.358
+ ▐▛███▛█   Opus 5.6 with medium effort
+▝▜██████▀  Claude Pro
+ ▝▝   ▝▝   /…/scratchpad/menu/pbash
+
+
+❯ Run this shell command with the Bash tool:
+  touch hello.txt && ls -la
+
+● Creating hello.txt and listing directory
+  contents
+  ⎿  $ touch hello.txt && ls -la
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────
+ Bash command
+ Create hello.txt and list directory contents
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ touch hello.txt && ls -la
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to
+      /tmp/demo/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      d/menu/pbash from this project
+   3. Yes, and switch to auto mode · auto mode
+      handles these prompts for you
+   4. No
+
+ tab to amend · esc to cancel

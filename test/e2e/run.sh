@@ -68,6 +68,32 @@ printf '\e[?1049h\e[?1000h\e[?1002h\e[?1003h\e[?1006h'
 echo "fake-claude ready"
 while IFS= read -r line; do
   echo "got:${line//$'\e'/}"
+  # Questions as Claude Code draws them, answered by a number or by arrows.
+  if [[ $line == *ask-numbers* ]]; then
+    printf '\e[2J\e[H────────────────────\n Bash command\n rm old.txt\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and always allow\n      this folder\n   3. No\n\n esc to cancel'
+    IFS= read -rsn1 k; printf '\e[2J\e[Hpicked:%s\n' "$k"
+  fi
+  if [[ $line == *ask-arrows* ]]; then
+    at=0; o=("No, exit" "Yes, I trust this folder")
+    while :; do
+      printf '\e[2J\e[H────────────────────\n Trust this folder?\n\n'
+      for i in 0 1; do [[ $i == "$at" ]] && printf ' ❯ %s\n' "${o[i]}" || printf '   %s\n' "${o[i]}"; done
+      printf '\n enter to confirm · esc to cancel'
+      IFS= read -rsn1 k; [[ -z $k ]] && break
+      [[ $k == $'\e' ]] && { read -rsn2 k; [[ $k == '[B' ]] && at=1 || at=0; }
+    done
+    printf '\e[2J\e[Hchose:%s\n' "${o[at]}"
+  fi
+  if [[ $line == *work-long* ]]; then
+    printf '\e[2J\e[Hworking\n  esc to interrupt'
+    IFS= read -rsn1 k; [[ $k == $'\e' ]] && printf '\e[2J\e[Hinterrupted\n'
+  fi
+  if [[ $line == *edit-files* ]]; then
+    d=$(dirname "$0")/e2e-edit; mkdir -p "$d"; printf 'title\nold line\nend\n' >"$d/notes.md"; rm -f "$d/made.txt"
+    for f in notes.md made.txt; do echo '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"'"$d/$f"'"}}' | "$(dirname "$0")/omaremote" claude-event; done
+    printf 'title\nnew line\nend\nmore\n' >"$d/notes.md"; echo hello >"$d/made.txt"
+    printf '\e[2J\e[Hworking\n  esc to interrupt'; sleep 1; printf '\e[2J\e[Hedited\n'
+  fi
   # Reports like Claude Code's hooks; "later" gives time to look away.
   [[ $line == *later* ]] && sleep 3
   if [[ $line == *answer* ]]; then

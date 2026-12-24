@@ -1,0 +1,44 @@
+
+────────────────────────────────────────────────
+ Trust this folder?
+
+ │ /tmp/demo/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaad/m
+ │ enu/pbash
+
+ Files here can run code without asking.
+ Learn more
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to cancel
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
