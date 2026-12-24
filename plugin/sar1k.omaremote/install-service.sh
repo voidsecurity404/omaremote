@@ -22,9 +22,9 @@ set -euo pipefail
 
 # Pinned release; `make release` in github.com/voidsecurity404/omaremote
 # updates these lines.
-version=v0.1.3
-sha256_x86_64=506deb1d7da285a3462babf4b15f06c4c7e60c4050c617bcf16a78297a806f1c
-sha256_aarch64=1d33cd264da195329c8008dcdc7c7c99d5541bc28f1236cf8184d238575d618f
+version=v0.2.0
+sha256_x86_64=e686cb58d9e9777605a137a10331d9fe1cca5af7cfe58d95e977c96a5f41a44c
+sha256_aarch64=fd21ce67fe6de2d13399c59b3fc71a1503ab9d601ee6479e0d3e1f1e70b4d81b
 
 arch=$(uname -m)
 case $arch in
