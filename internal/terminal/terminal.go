@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -26,10 +26,14 @@ const (
 	IdleTimeout = 24 * time.Hour
 )
 
+// KindClaude marks the Claude Code session the daemon keeps running.
+const KindClaude = "claude"
+
 // Info describes a session for listings.
 type Info struct {
 	ID       string    `json:"id"`
 	Title    string    `json:"title"`
+	Kind     string    `json:"kind"` // "" for a shell, KindClaude for the kept session
 	Created  time.Time `json:"created"`
 	Clients  int       `json:"clients"`
 	Exited   bool      `json:"exited"`
@@ -42,6 +46,7 @@ type Info struct {
 type Session struct {
 	id      string
 	title   string
+	kind    string
 	created time.Time
 	cmd     *exec.Cmd
 	pty     *os.File
@@ -49,10 +54,12 @@ type Session struct {
 
 	mu       sync.Mutex
 	buf      []byte
+	modes    map[int]bool // set by output no longer in buf (see modes.go)
 	clients  map[chan []byte]struct{}
 	exited   bool
 	exitCode int
 	lastSeen time.Time
+	watchers int // viewers with the terminal on their screen
 	cols     int
 	rows     int
 	done     chan struct{}
@@ -106,7 +113,7 @@ func (m *Manager) Create(cols, rows int) (*Session, error) {
 	m.mu.Lock()
 	running := m.starting
 	for _, s := range m.sessions {
-		if !s.isExited() {
+		if s.kind == "" && !s.isExited() {
 			running++
 		}
 	}
@@ -125,23 +132,29 @@ func (m *Manager) Create(cols, rows int) (*Session, error) {
 		m.mu.Unlock()
 	}()
 
-	cols, rows = clampSize(cols, rows)
-	cmd := exec.Command(shell, "-l")
 	home, _ := os.UserHomeDir()
-	cmd.Dir = home
+	return m.start("", filepath.Base(shell), exec.Command(shell, "-l"), home, cols, rows)
+}
+
+// CreateKept starts a program the daemon keeps running. Such a session does
+// not count against the terminal limit and does not end for being idle.
+func (m *Manager) CreateKept(kind, dir, path string, args ...string) (*Session, error) {
+	return m.start(kind, kind, exec.Command(path, args...), dir, 80, 24)
+}
+
+func (m *Manager) start(kind, title string, cmd *exec.Cmd, dir string, cols, rows int) (*Session, error) {
+	cols, rows = clampSize(cols, rows)
+	cmd.Dir = dir
 	env := append([]string(nil), desktop.Env()...)
 	env = append(env, "TERM=xterm-256color", "COLORTERM=truecolor", "OMAREMOTE=1")
-	cmd.Env = env
+	id := config.RandomHex(8)
+	cmd.Env = append(env, "OMAREMOTE_TERMINAL="+id)
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {
 		return nil, err
 	}
-	name := shell
-	if i := strings.LastIndex(name, "/"); i >= 0 {
-		name = name[i+1:]
-	}
 	s := &Session{
-		id: config.RandomHex(8), title: name, created: time.Now(), cmd: cmd, pty: f, mgr: m,
+		id: id, title: title, kind: kind, created: time.Now(), cmd: cmd, pty: f, mgr: m,
 		clients: map[chan []byte]struct{}{}, lastSeen: time.Now(), cols: cols, rows: rows,
 		done: make(chan struct{}),
 	}
@@ -191,13 +204,13 @@ func (m *Manager) Viewers() int {
 	return n
 }
 
-// Running counts live sessions.
+// Running counts live shells (not the kept Claude session, which always runs).
 func (m *Manager) Running() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := 0
 	for _, s := range m.sessions {
-		if !s.isExited() {
+		if s.kind == "" && !s.isExited() {
 			n++
 		}
 	}
@@ -224,9 +237,13 @@ func (m *Manager) KillAll() int {
 	list := m.sessions
 	m.sessions = map[string]*Session{}
 	m.mu.Unlock()
+	// At once: each may take a few seconds to go.
+	var wg sync.WaitGroup
 	for _, s := range list {
-		s.terminate()
+		wg.Add(1)
+		go func() { defer wg.Done(); s.terminate() }()
 	}
+	wg.Wait()
 	if len(list) > 0 {
 		m.changed()
 	}
@@ -256,7 +273,7 @@ func (m *Manager) reaper() {
 		var stale []string
 		for id, s := range m.sessions {
 			s.mu.Lock()
-			idle := len(s.clients) == 0 && time.Since(s.lastSeen) > IdleTimeout
+			idle := s.kind == "" && len(s.clients) == 0 && time.Since(s.lastSeen) > IdleTimeout
 			gone := s.exited && len(s.clients) == 0 && time.Since(s.lastSeen) > 10*time.Minute
 			s.mu.Unlock()
 			if idle || gone {
@@ -296,7 +313,7 @@ func (s *Session) Done() <-chan struct{} { return s.done }
 func (s *Session) Info() Info {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Info{ID: s.id, Title: s.title, Created: s.created, Clients: len(s.clients), Exited: s.exited, ExitCode: s.exitCode, Cols: s.cols, Rows: s.rows}
+	return Info{ID: s.id, Title: s.title, Kind: s.kind, Created: s.created, Clients: len(s.clients), Exited: s.exited, ExitCode: s.exitCode, Cols: s.cols, Rows: s.rows}
 }
 
 func (s *Session) isExited() bool {
@@ -324,10 +341,7 @@ func (s *Session) readLoop(eof chan<- struct{}) {
 		if n > 0 {
 			chunk := append([]byte(nil), b[:n]...)
 			s.mu.Lock()
-			s.buf = append(s.buf, chunk...)
-			if len(s.buf) > scrollback {
-				s.buf = append([]byte(nil), s.buf[len(s.buf)-scrollback:]...)
-			}
+			s.keep(chunk)
 			// Nobody is attached to answer the shell's startup question, so
 			// answer it here (see queries.go).
 			answer := len(s.clients) == 0 && daQuery.Match(chunk)
@@ -389,7 +403,7 @@ func (s *Session) waitLoop(eof <-chan struct{}) {
 func (s *Session) Attach() ([]byte, <-chan []byte, func()) {
 	ch := make(chan []byte, 512)
 	s.mu.Lock()
-	snapshot := sanitizeReplay(append([]byte(nil), s.buf...))
+	snapshot := s.replay()
 	if s.exited {
 		close(ch)
 	} else {
@@ -411,6 +425,21 @@ func (s *Session) Attach() ([]byte, <-chan []byte, func()) {
 			s.mgr.changed()
 		})
 	}
+}
+
+// Watch counts a viewer who has the terminal on the screen (+1) or looks
+// away (-1): one can stay attached with the phone locked.
+func (s *Session) Watch(delta int) {
+	s.mu.Lock()
+	s.watchers += delta
+	s.mu.Unlock()
+}
+
+// Watched reports whether somebody is looking.
+func (s *Session) Watched() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.watchers > 0
 }
 
 // Write sends keyboard input to the shell.

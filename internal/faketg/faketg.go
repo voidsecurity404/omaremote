@@ -227,7 +227,7 @@ func (s *Server) result(method string, c Call) any {
 		s.nextMsg++
 		id := s.nextMsg
 		s.mu.Unlock()
-		chat := c.Params["chat_id"]
+		chat := int64(num(c.Params["chat_id"]))
 		return map[string]any{"message_id": id, "date": time.Now().Unix(), "chat": map[string]any{"id": chat, "type": "private"}, "text": c.Params["text"]}
 	case "getFile":
 		return map[string]any{"file_id": c.Params["file_id"], "file_size": 5, "file_path": "documents/test.txt"}

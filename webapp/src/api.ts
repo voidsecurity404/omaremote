@@ -57,6 +57,7 @@ export function authenticate(): Promise<Me> {
 
 type Elevator = () => Promise<boolean>
 let elevator: Elevator | null = null
+let asking: Promise<boolean> | null = null
 /** The elevation sheet registers itself here. */
 export function setElevator(fn: Elevator | null) {
   elevator = fn
@@ -66,7 +67,11 @@ export function setElevator(fn: Elevator | null) {
 export async function elevate(): Promise<boolean> {
   const me = meStore.get()
   if (me?.elevated && me.elevated_until && new Date(me.elevated_until).getTime() > Date.now() + 5000) return true
-  return elevator ? elevator() : false
+  if (!elevator) return false
+  // Several pages can ask at once (they all reconnect when the phone wakes
+  // up): one question answers them all.
+  asking ??= elevator().finally(() => { asking = null })
+  return asking
 }
 
 /** Resolves once the lock screen has unlocked the session. */
@@ -145,6 +150,18 @@ export const del = <T>(path: string, body?: unknown) => request<T>('DELETE', pat
 export async function blob(path: string, method = 'GET'): Promise<Blob> {
   const res = await request<Response>(method, path, { raw: true, ...(method === 'POST' ? { body: {} } : {}) })
   return res.blob()
+}
+
+// Cloudflare refuses larger request bodies on its free tunnels.
+const TUNNEL_UPLOAD_MAX = 100 * 1000 * 1000
+
+/** Uploads a file (to dir, or the upload folder) and returns its path. */
+export async function uploadFile(f: File, dir = ''): Promise<string> {
+  if (location.hostname.endsWith('.trycloudflare.com') && f.size > TUNNEL_UPLOAD_MAX - 10000) throw new Error(t('files.tunnel_limit'))
+  const form = new FormData()
+  form.append('file', f, f.name)
+  const r = await request<{ saved: string[] }>('POST', 'files/upload' + (dir ? `?dir=${encodeURIComponent(dir)}` : ''), { form })
+  return r.saved[0]
 }
 
 export function wsURL(path: string): string {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -43,13 +44,28 @@ type env struct {
 	since int
 }
 
-func freePort(t *testing.T) string {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+// testLog shows the daemon's errors with a failed test.
+type testLog struct{ t *testing.T }
+
+func (l testLog) Write(b []byte) (int, error) {
+	if l.t.Context().Err() == nil {
+		l.t.Logf("daemon: %s", bytes.TrimSpace(b))
 	}
-	defer l.Close()
-	return l.Addr().String()
+	return len(b), nil
+}
+
+func freePort(t *testing.T) string {
+	// Below the range the system hands out by itself: between here and the
+	// daemon's own Listen, a connection of another test could take such a port.
+	for i := 0; i < 50; i++ {
+		l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(20000+rand.IntN(12000)))
+		if err == nil {
+			defer l.Close()
+			return l.Addr().String()
+		}
+	}
+	t.Fatal("no free port")
+	return ""
 }
 
 // start boots a real daemon against a fake Telegram, isolated in a temp home.
@@ -83,6 +99,7 @@ func start(t *testing.T) *env {
 		c.Alerts.Unauthorized = true
 		c.Security.AllowShellInChat = true
 		c.Files.UploadDir = filepath.Join(home, "uploads")
+		c.Claude.Enabled = false // never start the real one from tests
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -91,7 +108,7 @@ func start(t *testing.T) *env {
 		t.Fatal(err)
 	}
 
-	app, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	app, err := New(slog.New(slog.NewTextHandler(testLog{t}, &slog.HandlerOptions{Level: slog.LevelError})))
 	if err != nil {
 		t.Fatal(err)
 	}

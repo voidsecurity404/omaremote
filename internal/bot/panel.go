@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"omaremote/internal/i18n"
 	"omaremote/internal/paths"
@@ -89,11 +90,27 @@ func (b *Bot) sendPanelButton(ctx context.Context, text, url string) {
 	}
 }
 
+// SendPanel sends the admin text with a button that opens the panel on tab.
+func (b *Bot) SendPanel(text, tab string) error {
+	ctx, cancel := context.WithTimeout(b.bg(), 30*time.Second)
+	defer cancel()
+	url := b.host.WebAppURL()
+	o := tg.SendOpts{NoPreview: true}
+	if url != "" {
+		o.Markup = b.panelButton(url + "?tab=" + tab)
+	}
+	m, err := b.c.SendMessage(ctx, b.admin, text, o)
+	if err == nil && url != "" && m != nil && m.MessageID != 0 {
+		b.rememberPanelMessage(m.MessageID, url)
+	}
+	return err
+}
+
 // A quick tunnel gets a new name every time it starts, so the panel buttons
 // already in the chat would open a dead link after a restart. Their message
 // ids are kept on disk, and their buttons are moved to each new link.
 
-const maxPanelMessages = 8
+const maxPanelMessages = 16
 
 type panelMessages struct {
 	URL string `json:"url"`

@@ -71,6 +71,12 @@ export function SettingsPage() {
         <div class="row"><span class="row-main"><span class="row-title">{t('set.timeout')}</span><span class="row-hint">{t('set.seconds')}</span></span><input class="num" type="number" min={5} max={3600} value={s.shell_timeout} onChange={e => set('shell_timeout', num((e.target as HTMLInputElement).value, 5, 3600))} /></div>
       </Card>
 
+      <Card title="🤖 Claude">
+        <Toggle label={t('set.claude')} hint={t('set.claude_hint')} checked={s.claude_enabled} onChange={v => set('claude_enabled', v)} />
+        {s.claude_enabled && <Field label={t('set.claude_dir')} value={s.claude_dir} onInput={v => set('claude_dir', v)} mono placeholder="~/Work" />}
+        {s.claude_enabled && <Toggle label={t('set.claude_notify')} hint={t('set.claude_notify_hint')} checked={s.claude_notify} onChange={v => set('claude_notify', v)} />}
+      </Card>
+
       <Card title={`📁 ${t('set.files')}`}>
         <Field label={t('set.upload_dir')} value={s.upload_dir} onInput={v => set('upload_dir', v)} mono />
         <Toggle label={t('set.show_hidden')} checked={s.show_hidden} onChange={v => set('show_hidden', v)} />

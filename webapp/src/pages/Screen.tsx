@@ -26,12 +26,14 @@ export function ScreenPage() {
   const [pointerMode, setPointerMode] = useState<'off' | 'move' | 'click'>('off')
   const ws = useRef<WebSocket | null>(null)
   const urlRef = useRef<string | null>(null)
+  const gone = useRef(false)
 
   useEffect(() => {
     get<Monitor[]>('monitors').then(m => setMonitors(m ?? [])).catch(() => {})
     get<InputCaps>('input').then(setCaps).catch(() => {})
     loadWins()
     return () => {
+      gone.current = true
       ws.current?.close()
       if (urlRef.current) URL.revokeObjectURL(urlRef.current)
     }
@@ -87,6 +89,10 @@ export function ScreenPage() {
       // The handshake cannot renew the token or unlock: do it first.
       await syncSession()
       const s = await openSocket('ws/screen?' + params.toString())
+      if (gone.current) {
+        s.close() // the page was left meanwhile: do not stream unseen
+        return
+      }
       ws.current = s
       let opened = false
       let frames = 0
@@ -147,16 +153,22 @@ export function ScreenPage() {
   }
   const winLabel = (c: Client) => `${c.class || '?'} — ${c.title || ''}`.slice(0, 70)
 
-  const input = async (body: Record<string, unknown>) => {
+  const input = async (body: Record<string, unknown>): Promise<boolean> => {
     try {
       const r = await post<{ window?: string }>('input', body)
       haptic.tap()
       if (body.type === 'text') toast(r?.window ? t('screen.typed_into', r.window) : t('screen.typed'), 'ok')
       loadWins()
+      return true
     } catch (e) {
       const m = errorText(e)
       if (m) toast(m, 'err')
+      return false
     }
+  }
+  // The text stays in the field when it could not be typed.
+  const typeText = async () => {
+    if (text && await input({ type: 'text', text })) setText('')
   }
 
   const onImageTap = async (e: MouseEvent) => {
@@ -245,8 +257,8 @@ export function ScreenPage() {
               )}
               <p class="muted small">{t('screen.type_hint')}</p>
               <div class="inline-form">
-                <Field value={text} onInput={setText} placeholder={t('screen.type')} onEnter={async () => { if (text) { await input({ type: 'text', text }); setText('') } }} />
-                <Button kind="primary" onClick={async () => { if (text) { await input({ type: 'text', text }); setText('') } }}>➤</Button>
+                <Field value={text} onInput={setText} placeholder={t('screen.type')} onEnter={typeText} />
+                <Button kind="primary" onClick={typeText}>➤</Button>
               </div>
               <div class="keybar wrap">
                 {[['⏎', 'Return'], ['Esc', 'Escape'], ['Tab', 'Tab'], ['⌫', 'BackSpace'], ['↑', 'Up'], ['↓', 'Down'], ['←', 'Left'], ['→', 'Right'], ['Space', 'space'],

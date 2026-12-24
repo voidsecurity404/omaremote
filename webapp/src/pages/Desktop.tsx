@@ -107,7 +107,10 @@ export function OmarchyPage() {
   }
   useEffect(() => { void load() }, [])
   const act = async (body: Record<string, unknown>) => {
-    try { setS(await post<OmarchyState>('omarchy', body)); haptic.ok() } catch (e) { toast(errorText(e), 'err') }
+    try { setS(await post<OmarchyState>('omarchy', body)); haptic.ok() } catch (e) {
+      toast(errorText(e), 'err')
+      void load() // put a flipped switch back to what is true
+    }
   }
   if (!s && !error) return <Spinner label={t('loading')} />
   if (s && !s.available) return <Empty icon="🎨">{t('om.none')}</Empty>

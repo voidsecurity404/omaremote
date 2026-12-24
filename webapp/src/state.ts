@@ -57,6 +57,7 @@ export const toasts = store<Toast[]>([])
 let toastId = 0
 
 export function toast(text: string, kind: Toast['kind'] = 'info') {
+  if (!text) return // a cancelled confirmation is not an error
   const id = ++toastId
   toasts.update(list => [...list.slice(-2), { id, text, kind }])
   setTimeout(() => toasts.update(list => list.filter(t => t.id !== id)), kind === 'err' ? 5000 : 2600)

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"omaremote/internal/audit"
 	"omaremote/internal/clipboard"
 	"omaremote/internal/config"
 	"omaremote/internal/desktop"
@@ -167,7 +168,7 @@ func (s *Server) handlePower(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Delay > 7*24*3600 {
+	if req.Delay < 0 || req.Delay > 7*24*3600 {
 		s.fail(w, errors.New("delay must be between 1 second and 7 days"))
 		return
 	}
@@ -258,6 +259,28 @@ func jobErr(r shellexec.Result) error {
 
 func (s *Server) handleTerminals(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.host.Terminals().List())
+}
+
+// handleClaude describes the kept Claude session. Its terminal is reached like
+// any other (ws/terminal/{id}); deleting it makes the daemon start a new one.
+func (s *Server) handleClaude(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.host.Claude())
+}
+
+func (s *Server) handleClaudeAnswer(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"text": s.host.ClaudeAnswer()})
+}
+
+func (s *Server) handleClaudeRestart(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Fresh bool `json:"fresh"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.host.RestartClaude(audit.SourceWebApp, req.Fresh)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleTerminalCreate(w http.ResponseWriter, r *http.Request) {
@@ -446,11 +469,13 @@ func (s *Server) handleNotify(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// trim keeps at most n bytes without cutting a letter in half: notify-send
+// refuses text that is not valid UTF-8.
 func trim(s string, n int) string {
 	if len(s) > n {
-		return s[:n]
+		s = s[:n]
 	}
-	return s
+	return strings.ToValidUTF8(s, "")
 }
 
 func (s *Server) handleOpen(w http.ResponseWriter, r *http.Request) {
@@ -569,14 +594,20 @@ type settingsDTO struct {
 	RecordSec  int                  `json:"record_seconds"`
 	ShowHidden bool                 `json:"show_hidden"`
 	Elevation  int                  `json:"elevation_minutes"`
+	// Pointers: a Mini App page from before an update does not send them.
+	Claude    *bool   `json:"claude_enabled"`
+	ClaudeDir *string `json:"claude_dir"`
+	ClaudeMsg *bool   `json:"claude_notify"`
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	c := s.host.Config()
+	notify := !c.Claude.NoNotify
 	writeJSON(w, http.StatusOK, settingsDTO{
 		Language: c.Language, Alerts: c.Alerts, Privacy: c.Privacy, Timeout: c.Shell.TimeoutSeconds,
 		ChatShell: c.Security.AllowShellInChat, ChatCtl: c.Security.ChatControls, UploadDir: c.Files.UploadDir, RecordSec: c.Files.RecordSeconds,
 		ShowHidden: c.Files.ShowHidden, Elevation: c.Security.ElevationMinutes,
+		Claude: &c.Claude.Enabled, ClaudeDir: &c.Claude.Dir, ClaudeMsg: &notify,
 	})
 }
 
@@ -610,6 +641,15 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		c.Files.RecordSeconds = d.RecordSec
 		c.Files.ShowHidden = d.ShowHidden
 		c.Security.ElevationMinutes = d.Elevation
+		if d.Claude != nil {
+			c.Claude.Enabled = *d.Claude
+		}
+		if d.ClaudeDir != nil {
+			c.Claude.Dir = strings.TrimSpace(*d.ClaudeDir)
+		}
+		if d.ClaudeMsg != nil {
+			c.Claude.NoNotify = !*d.ClaudeMsg
+		}
 		return nil
 	})
 	s.audit("settings.save", "", err)

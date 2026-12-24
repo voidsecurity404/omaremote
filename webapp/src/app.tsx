@@ -5,6 +5,7 @@ import { ElevateSheet } from './components/Elevate'
 import { LockScreen, SetupScreen } from './components/Lock'
 import { Button, Card, Row, Spinner, Toasts } from './components/ui'
 import { setLang, t, useLang } from './i18n'
+import { ClaudePage } from './pages/Claude'
 import { Dashboard } from './pages/Dashboard'
 import { MediaPage, OmarchyPage, WindowsPage } from './pages/Desktop'
 import { FilesPage } from './pages/Files'
@@ -17,7 +18,7 @@ import { TerminalPage } from './pages/Terminal'
 import { meStore, useStore } from './state'
 import { haptic, setBack } from './telegram'
 
-export type Tab = 'home' | 'screen' | 'terminal' | 'files' | 'more'
+export type Tab = 'home' | 'screen' | 'terminal' | 'claude' | 'files' | 'more'
 export type SubPage = 'power' | 'processes' | 'exec' | 'media' | 'windows' | 'omarchy' | 'macros' | 'notify' | 'log' | 'security' | 'settings'
 
 export interface Nav {
@@ -44,6 +45,7 @@ const TABS: { id: Tab; icon: string }[] = [
   { id: 'home', icon: '🏠' },
   { id: 'screen', icon: '🖼' },
   { id: 'terminal', icon: '🖥' },
+  { id: 'claude', icon: '🤖' },
   { id: 'files', icon: '📁' },
   { id: 'more', icon: '☰' },
 ]
@@ -66,10 +68,16 @@ function More({ nav }: { nav: Nav }) {
   )
 }
 
+/** The tab a chat message's button asks for (?tab=…), or the last one. */
+function firstTab(): Tab {
+  const want = new URLSearchParams(location.search).get('tab') ?? sessionStorage.getItem('omaremote.tab')
+  return TABS.find(x => x.id === want)?.id ?? 'home'
+}
+
 export function App() {
   useLang()
   const me = useStore(meStore)
-  const [tab, setTab] = useState<Tab>(() => (sessionStorage.getItem('omaremote.tab') as Tab) || 'home')
+  const [tab, setTab] = useState<Tab>(firstTab)
   const [stack, setStack] = useState<SubPage[]>([])
   const [authError, setAuthError] = useState<ApiError | Error | null>(null)
   // The panel is only built after the first unlock; a later lock (a new
@@ -162,6 +170,7 @@ export function App() {
         <div hidden={!!Sub || tab !== 'home'}>{mounted.has('home') && tab === 'home' && !Sub && <Dashboard nav={nav} />}</div>
         <div hidden={!!Sub || tab !== 'screen'}>{tab === 'screen' && !Sub && <ScreenPage />}</div>
         <div hidden={!!Sub || tab !== 'terminal'} class="tab-terminal">{mounted.has('terminal') && <TerminalPage />}</div>
+        <div hidden={!!Sub || tab !== 'claude'} class="tab-terminal">{mounted.has('claude') && <ClaudePage nav={nav} />}</div>
         <div hidden={!!Sub || tab !== 'files'}>{mounted.has('files') && <FilesPage />}</div>
         <div hidden={!!Sub || tab !== 'more'}>{tab === 'more' && !Sub && <More nav={nav} />}</div>
       </main>

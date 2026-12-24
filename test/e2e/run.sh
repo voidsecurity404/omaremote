@@ -59,6 +59,24 @@ if [[ ${TUNNEL:-0} == 1 ]]; then
   echo "tunnel: $PUBLIC_URL"
 fi
 
+# A stand-in for Claude Code: the real one must not run from tests.
+cat > "$OUT/claude" <<'EOF'
+#!/bin/bash
+# Like the real one: its own full screen, scrolled by mouse wheel reports
+# (which the terminal echoes here, so the test can read them).
+printf '\e[?1049h\e[?1000h\e[?1002h\e[?1003h\e[?1006h'
+echo "fake-claude ready"
+while IFS= read -r line; do
+  echo "got:${line//$'\e'/}"
+  # Reports like Claude Code's hooks; "later" gives time to look away.
+  [[ $line == *later* ]] && sleep 3
+  if [[ $line == *answer* ]]; then
+    echo '{"hook_event_name":"Stop","session_id":"e2e","last_assistant_message":"e2e final answer"}' | "$(dirname "$0")/omaremote" claude-event
+  fi
+done
+EOF
+chmod +x "$OUT/claude"
+
 cat > "$OMAREMOTE_HOME/config/config.json" <<EOF
 {
   "admin_id": $ADMIN,
@@ -68,6 +86,7 @@ cat > "$OMAREMOTE_HOME/config/config.json" <<EOF
   "tunnel": {"provider": "manual", "public_url": "$PUBLIC_URL", "listen_addr": "127.0.0.1:$WEBPORT"},
   "alerts": {"online": true, "power": false, "battery": false, "temperature": false, "disk": false, "unauthorized": true, "forward_notifications": false},
   "privacy": {"notify_local_sessions": false, "notify_local_capture": false},
+  "claude": {"enabled": true, "dir": "$OUT", "command": "$OUT/claude"},
   "files": {"upload_dir": "$OUT/uploads"}
 }
 EOF

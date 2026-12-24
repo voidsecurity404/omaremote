@@ -63,6 +63,22 @@ type Status struct {
 	Warnings      []string       `json:"warnings"`
 }
 
+// Reasons the Claude session is not running.
+const (
+	ClaudeMissing = "missing" // the claude program is not installed
+	ClaudeBadDir  = "bad_dir" // the configured folder does not exist
+	ClaudeExited  = "exited"  // it stopped right after starting
+	ClaudeFailed  = "failed"  // it could not be started
+)
+
+// ClaudeState describes the Claude Code session kept running by the daemon.
+type ClaudeState struct {
+	Enabled bool   `json:"enabled"`
+	ID      string `json:"id"` // terminal id, "" while it is not running
+	Dir     string `json:"dir"`
+	Error   string `json:"error"` // one of the Claude* reasons, or ""
+}
+
 // Host is the running daemon.
 type Host interface {
 	Config() config.Config
@@ -70,6 +86,13 @@ type Host interface {
 	Audit() *audit.Log
 	Power() *power.Controller
 	Terminals() *terminal.Manager
+	// Claude describes the Claude Code session kept running.
+	Claude() ClaudeState
+	// ClaudeAnswer is the text of its last answer.
+	ClaudeAnswer() string
+	// RestartClaude starts Claude again, going on with its conversation or
+	// with a fresh one.
+	RestartClaude(source string, fresh bool)
 	Jobs() *shellexec.Runner
 	Sys() *sysinfo.Sampler
 	Recorder() *screen.Recorder
@@ -103,6 +126,8 @@ type Host interface {
 // Notifier pushes messages to the admin's chat.
 type Notifier interface {
 	SendText(text string) error
+	// SendPanel sends text with a button that opens the Mini App on a tab.
+	SendPanel(text, tab string) error
 	SendPhoto(data []byte, name, caption string) error
 	SendFile(path, caption string) error
 	SendVideo(path, caption string) error

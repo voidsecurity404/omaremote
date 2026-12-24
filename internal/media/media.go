@@ -153,6 +153,8 @@ func sessionBus() (*dbus.Conn, error) {
 
 // Players lists MPRIS players, playing ones first.
 func Players(ctx context.Context) ([]Player, error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
 	conn, err := sessionBus()
 	if err != nil {
 		return nil, err
@@ -168,22 +170,29 @@ func Players(ctx context.Context) ([]Player, error) {
 			continue
 		}
 		obj := conn.Object(n, "/org/mpris/MediaPlayer2")
+		// D-Bus calls wait forever by default: a frozen player gets one
+		// second in all, then is listed with what it answered.
+		pctx, pcancel := context.WithTimeout(ctx, time.Second)
+		get := func(iface, prop string) (v dbus.Variant, err error) {
+			err = obj.CallWithContext(pctx, "org.freedesktop.DBus.Properties.Get", 0, iface, prop).Store(&v)
+			return v, err
+		}
 		p := Player{Bus: n, Name: strings.TrimPrefix(n, "org.mpris.MediaPlayer2.")}
-		if v, err := obj.GetProperty("org.mpris.MediaPlayer2.Identity"); err == nil {
+		if v, err := get("org.mpris.MediaPlayer2", "Identity"); err == nil {
 			if s, ok := v.Value().(string); ok && s != "" {
 				p.Name = s
 			}
 		}
-		if v, err := obj.GetProperty("org.mpris.MediaPlayer2.Player.PlaybackStatus"); err == nil {
+		if v, err := get("org.mpris.MediaPlayer2.Player", "PlaybackStatus"); err == nil {
 			p.Status, _ = v.Value().(string)
 		}
-		if v, err := obj.GetProperty("org.mpris.MediaPlayer2.Player.CanGoNext"); err == nil {
+		if v, err := get("org.mpris.MediaPlayer2.Player", "CanGoNext"); err == nil {
 			p.CanNext, _ = v.Value().(bool)
 		}
-		if v, err := obj.GetProperty("org.mpris.MediaPlayer2.Player.CanGoPrevious"); err == nil {
+		if v, err := get("org.mpris.MediaPlayer2.Player", "CanGoPrevious"); err == nil {
 			p.CanPrev, _ = v.Value().(bool)
 		}
-		if v, err := obj.GetProperty("org.mpris.MediaPlayer2.Player.Metadata"); err == nil {
+		if v, err := get("org.mpris.MediaPlayer2.Player", "Metadata"); err == nil {
 			if md, ok := v.Value().(map[string]dbus.Variant); ok {
 				p.Title, _ = md["xesam:title"].Value().(string)
 				p.Album, _ = md["xesam:album"].Value().(string)
@@ -195,6 +204,7 @@ func Players(ctx context.Context) ([]Player, error) {
 				}
 			}
 		}
+		pcancel()
 		out = append(out, p)
 	}
 	for i := 1; i < len(out); i++ {
@@ -230,5 +240,7 @@ func PlayerAction(ctx context.Context, bus, action string) error {
 		return err
 	}
 	defer conn.Close()
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	return conn.Object(bus, "/org/mpris/MediaPlayer2").CallWithContext(ctx, "org.mpris.MediaPlayer2.Player."+method, 0).Err
 }

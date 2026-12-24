@@ -217,11 +217,11 @@ func ParseDelay(s string) (time.Duration, error) {
 	if s == "" || s == "0" || s == "now" {
 		return 0, nil
 	}
-	if d, err := time.ParseDuration(s); err == nil {
+	if d, err := time.ParseDuration(s); err == nil && d >= 0 {
 		return d, nil
 	}
 	var n int
-	if _, err := fmt.Sscanf(s, "%d", &n); err == nil && fmt.Sprint(n) == s {
+	if _, err := fmt.Sscanf(s, "%d", &n); err == nil && n >= 0 && fmt.Sprint(n) == s {
 		return time.Duration(n) * time.Minute, nil
 	}
 	return 0, fmt.Errorf("invalid delay %q (examples: 10m, 1h, 90s)", s)

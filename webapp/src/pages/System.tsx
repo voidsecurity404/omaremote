@@ -37,7 +37,7 @@ export function PowerPage() {
   const schedule = async (action: string, minutes: number) => {
     if (!minutes || minutes <= 0) return
     try {
-      await post('power', { action, delay_seconds: Math.round(minutes * 60) })
+      await post('power', { action, delay_seconds: Math.max(1, Math.round(minutes * 60)) })
       toast(t('power.scheduled_ok'), 'ok')
       void load()
     } catch (e) {
@@ -52,7 +52,10 @@ export function PowerPage() {
         <div class="banner info">
           <span>⏰</span>
           <span>{t('dash.pending', t('power.' + info.pending_power.action), clock(info.pending_power.at))}</span>
-          <Button small onClick={async () => { await del('power'); toast(t('power.cancelled'), 'ok'); void load() }}>{t('cancel')}</Button>
+          <Button small onClick={async () => {
+            try { await del('power'); toast(t('power.cancelled'), 'ok') } catch (e) { toast(errorText(e), 'err') }
+            void load()
+          }}>{t('cancel')}</Button>
         </div>
       )}
       <div class="tiles">
@@ -139,15 +142,20 @@ export function ProcessesPage() {
   )
 }
 
+interface Ran { cmd: string; out: string; code: number; ms: number }
+// Kept while the panel is open, so leaving the page does not lose it.
+let ran: Ran[] = []
+
 export function ExecPage() {
   const [cmd, setCmd] = useState('')
-  const [history, setHistory] = useState<{ cmd: string; out: string; code: number; ms: number }[]>([])
+  const [history, setHistory] = useState(ran)
   const run = async () => {
     const c = cmd.trim()
     if (!c) return
     try {
       const r = await post<{ output: string; exit_code: number; duration: number; timed_out: boolean }>('exec', { command: c })
-      setHistory(h => [{ cmd: c, out: r.output + (r.timed_out ? '\n[timeout]' : ''), code: r.exit_code, ms: Math.round(r.duration / 1e6) }, ...h].slice(0, 20))
+      ran = [{ cmd: c, out: r.output + (r.timed_out ? '\n[timeout]' : ''), code: r.exit_code, ms: Math.round(r.duration / 1e6) }, ...ran].slice(0, 20)
+      setHistory(ran)
       setCmd('')
     } catch (e) {
       const m = errorText(e)
@@ -162,7 +170,7 @@ export function ExecPage() {
       </div>
       {history.length === 0 && <p class="muted small">{t('exec.hint')}</p>}
       {history.map(h => (
-        <Card title={<span class="mono">$ {h.cmd}</span>} right={<span class={h.code === 0 ? 'ok-text' : 'err-text'}>{h.code} · {h.ms}ms</span>}>
+        <Card title={<button type="button" class="link mono" title={t('exec.again')} onClick={() => { setCmd(h.cmd); window.scrollTo(0, 0) }}>$ {h.cmd}</button>} right={<span class={h.code === 0 ? 'ok-text' : 'err-text'}>{h.code} · {h.ms}ms</span>}>
           <pre class="output">{h.out || t('exec.no_output')}</pre>
         </Card>
       ))}
@@ -196,7 +204,7 @@ export function NotifyPage() {
       </Card>
       <Card title={`📋 ${t('clip.title')}`}>
         <div class="inline-form">
-          <Field value={clipText} onInput={setClipText} placeholder={t('clip.placeholder')} />
+          <label class="field"><textarea rows={2} value={clipText} placeholder={t('clip.placeholder')} onInput={e => setClipText((e.target as HTMLTextAreaElement).value)} /></label>
           <Button kind="primary" onClick={async () => {
             try { await post('clipboard', { text: clipText }); setClipText(''); toast(t('clip.set'), 'ok') } catch (e) { toast(errorText(e), 'err') }
           }}>⤵</Button>

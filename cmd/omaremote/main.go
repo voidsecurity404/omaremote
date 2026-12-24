@@ -78,6 +78,9 @@ func main() {
 		return
 	case "watch":
 		os.Exit(runWatch())
+	case "claude-event": // run by Claude Code's hooks, see internal/daemon
+		runClaudeEvent()
+		return
 	}
 	data, err := runClient(cmd, params)
 	if jsonOut {

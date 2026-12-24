@@ -47,7 +47,11 @@ export function MacrosPage() {
 
   const submit = async () => {
     if (!edit || !list) return
-    const m = { ...edit, id: edit.id || slug(edit.name) }
+    // "Test!" and "Test?" give the same id: number the later one.
+    const wanted = slug(edit.name)
+    let id = edit.id || wanted
+    for (let n = 2; isNew && list.some(x => x.id === id); n++) id = `${wanted.slice(0, 28)}-${n}`
+    const m = { ...edit, id }
     if (!m.name.trim() || !m.command.trim()) {
       toast(t('macros.required'), 'err')
       return

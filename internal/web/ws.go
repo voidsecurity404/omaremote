@@ -93,6 +93,7 @@ func (s *Server) terminalForWS(w http.ResponseWriter, r *http.Request) (*termina
 
 type wsMsg struct {
 	T       string  `json:"t"`
+	On      bool    `json:"on,omitempty"`
 	Cols    int     `json:"cols,omitempty"`
 	Rows    int     `json:"rows,omitempty"`
 	Code    int     `json:"code,omitempty"`
@@ -124,11 +125,23 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	defer s.host.Changed()
 
 	if len(snapshot) > 0 {
-		if err := c.Write(ctx, websocket.MessageBinary, snapshot); err != nil {
+		wctx, wcancel := context.WithTimeout(ctx, 20*time.Second)
+		err := c.Write(wctx, websocket.MessageBinary, snapshot)
+		wcancel()
+		if err != nil {
 			return
 		}
 	}
 	_ = writeWSJSON(ctx, c, wsMsg{T: "ready"})
+
+	// A viewer counts as looking until its page says otherwise.
+	watching := true
+	term.Watch(1)
+	defer func() {
+		if watching {
+			term.Watch(-1)
+		}
+	}()
 
 	// Output pump.
 	go func() {
@@ -150,7 +163,9 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				// Coalesce bursts into one frame.
-				buf := chunk
+				// The chunk is shared with the other viewers: cap it, so append
+				// copies instead of writing into their memory.
+				buf := chunk[:len(chunk):len(chunk)]
 			drain:
 				for len(buf) < 256<<10 {
 					select {
@@ -212,6 +227,15 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 			switch m.T {
 			case "resize":
 				_ = term.Resize(m.Cols, m.Rows)
+			case "watch":
+				if m.On != watching {
+					watching = m.On
+					if watching {
+						term.Watch(1)
+					} else {
+						term.Watch(-1)
+					}
+				}
 			case "ping":
 				_ = writeWSJSON(ctx, c, wsMsg{T: "pong"})
 			}

@@ -88,7 +88,9 @@ func (b *Bot) t(key string, args ...any) string { return i18n.T(b.lang(), key, a
 
 // Run polls until ctx ends or the token is rejected.
 func (b *Bot) Run(ctx context.Context, onState StateFunc) error {
+	b.mu.Lock()
 	b.ctx = ctx
+	b.mu.Unlock()
 	go b.menuLoop(ctx)
 	onState(core.BotStarting, "", "")
 	backoff := time.Second
@@ -417,8 +419,11 @@ func (b *Bot) stranger(from *tg.User, chat tg.Chat, text string) {
 // --- Notifier -----------------------------------------------------------------
 
 func (b *Bot) bg() context.Context {
-	if b.ctx != nil && b.ctx.Err() == nil {
-		return b.ctx
+	b.mu.Lock()
+	ctx := b.ctx
+	b.mu.Unlock()
+	if ctx != nil && ctx.Err() == nil {
+		return ctx
 	}
 	return context.Background()
 }
@@ -452,18 +457,21 @@ func (b *Bot) SendVideo(path, caption string) error {
 const maxBotUpload = 50 << 20
 
 func (b *Bot) sendPath(method, field, path, caption string) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	st, err := f.Stat()
+	st, err := os.Stat(path)
 	if err != nil {
 		return err
 	}
 	if st.IsDir() {
 		return errors.New(b.t("err.is_dir"))
 	}
+	if !st.Mode().IsRegular() {
+		return errors.New(b.t("err.not_file")) // opening a pipe would hang
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
 	if st.Size() > maxBotUpload {
 		return errors.New(b.t("err.too_big", humanSize(st.Size())))
 	}

@@ -124,15 +124,23 @@ export function SecurityPage() {
 
   const revoke = async (s: SessionInfo) => {
     if (!(await confirmDialog(t('sec.revoke_q')))) return
-    await del(`sessions/${s.id}`)
-    if (s.current) location.reload()
-    else void loadSessions()
+    try {
+      await del(`sessions/${s.id}`)
+      if (s.current) location.reload()
+      else void loadSessions()
+    } catch (e) {
+      toast(errorText(e), 'err')
+    }
   }
 
   const revokeAll = async () => {
     if (!(await confirmDialog(t('sec.revoke_all_q')))) return
-    await del('sessions/all')
-    location.reload()
+    try {
+      await del('sessions/all')
+      location.reload()
+    } catch (e) {
+      toast(errorText(e), 'err')
+    }
   }
 
   const panic = async () => {

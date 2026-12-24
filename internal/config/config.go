@@ -42,6 +42,7 @@ type Config struct {
 	Shell       ShellConfig    `json:"shell"`
 	Files       FilesConfig    `json:"files"`
 	Privacy     PrivacyConfig  `json:"privacy"`
+	Claude      ClaudeConfig   `json:"claude"`
 	Macros      []Macro        `json:"macros"`
 }
 
@@ -86,6 +87,32 @@ type ShellConfig struct {
 	TerminalShell  string `json:"terminal_shell,omitempty"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
 	MaxTerminals   int    `json:"max_terminals"`
+}
+
+// ClaudeConfig controls the Claude Code session that is kept running for the
+// Mini App's Claude tab.
+type ClaudeConfig struct {
+	Enabled bool `json:"enabled"`
+	// Dir is the folder Claude works in. Empty: ~/Work when it exists,
+	// otherwise the home folder.
+	Dir string `json:"dir,omitempty"`
+	// Command is the program to run (default: claude).
+	Command string `json:"command,omitempty"`
+	// NoNotify turns off the chat message when Claude finishes or asks for
+	// something while nobody is looking.
+	NoNotify bool `json:"no_notify,omitempty"`
+}
+
+// WorkDir resolves the folder Claude works in.
+func (c ClaudeConfig) WorkDir() string {
+	if d := strings.TrimSpace(c.Dir); d != "" {
+		return ExpandHome(d)
+	}
+	work := filepath.Join(paths.Home(), "Work")
+	if st, err := os.Stat(work); err == nil && st.IsDir() {
+		return work
+	}
+	return paths.Home()
 }
 
 // FilesConfig controls the file manager and uploads.
@@ -152,6 +179,7 @@ func Default() Config {
 			TimeoutSeconds: 60,
 			MaxTerminals:   8,
 		},
+		Claude: ClaudeConfig{Enabled: true},
 		Files: FilesConfig{
 			UploadDir:     "~/Downloads/Omaremote",
 			MaxUploadMB:   512,

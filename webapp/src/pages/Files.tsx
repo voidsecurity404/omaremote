@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { errorText, get, post, request } from '../api'
+import { errorText, get, post, request, uploadFile } from '../api'
 import { Button, Empty, ErrorBox, Field, Sheet, Spinner } from '../components/ui'
 import { bytes, dateTime } from '../format'
 import { t } from '../i18n'
 import { toast } from '../state'
 import { confirmDialog, download, haptic } from '../telegram'
 import type { FileEntry, Listing } from '../types'
-
-// Cloudflare refuses larger request bodies on its free tunnels.
-const TUNNEL_UPLOAD_MAX = 100 * 1000 * 1000
-const viaQuickTunnel = () => location.hostname.endsWith('.trycloudflare.com')
 
 const PATH_KEY = 'omaremote.filesPath'
 
@@ -29,22 +25,31 @@ export function FilesPage() {
   const [path, setPath] = useState(() => localStorage.getItem(PATH_KEY) || '~')
   const [list, setList] = useState<Listing | null>(null)
   const [error, setError] = useState('')
-  const [hidden, setHidden] = useState(false)
+  const [hidden, setHidden] = useState<boolean | null>(null) // null: as in the settings
   const [filter, setFilter] = useState('')
   const [selected, setSelected] = useState<FileEntry | null>(null)
-  const [renaming, setRenaming] = useState('')
+  // The new name being typed; null shows the file's own name.
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [view, setView] = useState<{ image?: string; text?: string; cut?: boolean } | null>(null)
   const [mkdir, setMkdir] = useState<string | null>(null)
   const [uploading, setUploading] = useState(0)
   const fileInput = useRef<HTMLInputElement>(null)
+  // Folders open in the order tapped, whichever answer arrives last.
+  const loadSeq = useRef(0)
+  const shown = useRef(path)
 
-  const load = async (p = path) => {
+  const load = async (p = shown.current) => {
+    const seq = ++loadSeq.current
     setError('')
     try {
-      const l = await get<Listing>(`files?path=${encodeURIComponent(p)}&hidden=${hidden ? 1 : 0}`)
+      const l = await get<Listing>(`files?path=${encodeURIComponent(p)}${hidden === null ? '' : `&hidden=${hidden ? 1 : 0}`}`)
+      if (seq !== loadSeq.current) return
+      shown.current = l.path
       setList(l)
       setPath(l.path)
       localStorage.setItem(PATH_KEY, l.path)
     } catch (e) {
+      if (seq !== loadSeq.current) return
       const m = errorText(e)
       if (m) setError(m)
       if (!list) setList({ path: p, entries: [], total: 0 })
@@ -56,7 +61,11 @@ export function FilesPage() {
     haptic.tap()
     setFilter('')
     if (e.is_dir) void load(e.path)
-    else setSelected(e)
+    else {
+      setRenaming(null)
+      setView(null)
+      setSelected(e)
+    }
   }
 
   const crumbs = (() => {
@@ -80,6 +89,18 @@ export function FilesPage() {
     }
   }
 
+  const preview = async (e: FileEntry) => {
+    try {
+      const res = await request<Response>('GET', `files/view?path=${encodeURIComponent(e.path)}`, { raw: true })
+      if (res.headers.get('Content-Type')?.startsWith('image/')) setView({ image: URL.createObjectURL(await res.blob()) })
+      else setView({ text: await res.text(), cut: res.headers.has('X-Truncated') })
+    } catch (err) {
+      toast(errorText(err), 'err')
+    }
+  }
+  useEffect(() => () => { if (view?.image) URL.revokeObjectURL(view.image) }, [view])
+  const closeSheet = () => { setSelected(null); setRenaming(null); setView(null) }
+
   const toTelegram = async (e: FileEntry) => {
     try {
       await post('files/telegram', { path: e.path })
@@ -102,13 +123,13 @@ export function FilesPage() {
   }
 
   const rename = async (e: FileEntry) => {
-    const name = renaming.trim()
+    const name = (renaming ?? '').trim()
     if (!name || name === e.name) return
     try {
       const dir = e.path.slice(0, e.path.length - e.name.length)
       await post('files/rename', { from: e.path, to: dir + name })
       setSelected(null)
-      setRenaming('')
+      setRenaming(null)
       void load()
     } catch (err) {
       toast(errorText(err), 'err')
@@ -133,15 +154,8 @@ export function FilesPage() {
     setUploading(files.length)
     let ok = 0
     for (const f of Array.from(files)) {
-      if (viaQuickTunnel() && f.size > TUNNEL_UPLOAD_MAX - 10000) {
-        toast(`${f.name}: ${t('files.tunnel_limit')}`, 'err')
-        setUploading(n => n - 1)
-        continue
-      }
-      const form = new FormData()
-      form.append('file', f, f.name)
       try {
-        await request('POST', `files/upload?dir=${encodeURIComponent(dir)}`, { form })
+        await uploadFile(f, dir)
         ok++
       } catch (err) {
         toast(`${f.name}: ${errorText(err)}`, 'err')
@@ -150,10 +164,11 @@ export function FilesPage() {
     }
     if (ok) toast(t('files.uploaded', String(ok)), 'ok')
     if (fileInput.current) fileInput.current.value = ''
-    void load()
+    if (shown.current === dir) void load()
   }
 
   if (!list) return <Spinner label={t('loading')} />
+  const showsHidden = !!list.hidden
   const entries = list.entries.filter(e => !filter || e.name.toLowerCase().includes(filter.toLowerCase()))
 
   return (
@@ -167,7 +182,7 @@ export function FilesPage() {
         <Button small onClick={() => load('~')}>🏠</Button>
         <Button small onClick={() => load('~/Downloads')}>⬇️</Button>
         {list.parent && <Button small onClick={() => load(list.parent!)}>⬆️</Button>}
-        <Button small onClick={() => setHidden(h => !h)}>{hidden ? '🙈' : '👁'}</Button>
+        <Button small onClick={() => setHidden(!showsHidden)}>{showsHidden ? '🙈' : '👁'}</Button>
         <Button small onClick={() => setMkdir('')}>📁＋</Button>
         <Button small kind="primary" onClick={() => fileInput.current?.click()}>{uploading ? `⏫ ${uploading}` : `⏫ ${t('files.upload')}`}</Button>
         <input ref={fileInput} type="file" multiple hidden onChange={e => upload((e.target as HTMLInputElement).files)} />
@@ -188,19 +203,22 @@ export function FilesPage() {
               {!e.is_dir && <span class="chev">⋯</span>}
             </button>
           ))}
-          {list.total > list.entries.length && !hidden && <div class="muted small center">{t('files.hidden_count', String(list.total - list.entries.length))}</div>}
+          {list.total > list.entries.length && !showsHidden && <div class="muted small center">{t('files.hidden_count', String(list.total - list.entries.length))}</div>}
         </div>
       )}
 
-      <Sheet open={!!selected} onClose={() => { setSelected(null); setRenaming('') }} title={selected ? `${icon(selected)} ${selected.name}` : ''}>
+      <Sheet open={!!selected} onClose={closeSheet} title={selected ? `${icon(selected)} ${selected.name}` : ''}>
         {selected && (
           <div class="sheet-body">
             <p class="muted small mono break">{selected.path}</p>
             <p class="muted small">{bytes(selected.size)} · {selected.mode} · {dateTime(selected.mod_time)}</p>
+            {view?.image && <img class="shot" src={view.image} alt={selected.name} />}
+            {view?.text !== undefined && <pre class="output">{view.text || t('files.empty_file')}{view.cut ? '\n…' : ''}</pre>}
+            {!view && <Button block onClick={() => preview(selected)}>👁 {t('files.view')}</Button>}
             <Button kind="primary" block onClick={() => doDownload(selected)}>⬇️ {t('files.download')}</Button>
             <Button block onClick={() => toTelegram(selected)}>📤 {t('files.to_tg')}</Button>
             <div class="inline-form">
-              <Field value={renaming || selected.name} onInput={setRenaming} onEnter={() => rename(selected)} />
+              <Field value={renaming ?? selected.name} onInput={setRenaming} onEnter={() => rename(selected)} />
               <Button onClick={() => rename(selected)}>✏️</Button>
             </div>
             <Button kind="danger" block onClick={() => remove(selected)}>🗑 {t('files.delete')}</Button>

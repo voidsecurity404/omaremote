@@ -46,8 +46,12 @@ export function Dashboard({ nav }: { nav: Nav }) {
   }
 
   const cancelPending = async () => {
-    await del('power')
-    toast(t('power.cancelled'), 'ok')
+    try {
+      await del('power')
+      toast(t('power.cancelled'), 'ok')
+    } catch (e) {
+      toast(errorText(e), 'err')
+    }
     void load()
   }
 

@@ -65,7 +65,7 @@ button { cursor: pointer; }
 
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
   height: calc(var(--tabbar-h) + var(--safe-bottom)); padding-bottom: var(--safe-bottom);
   background: color-mix(in srgb, var(--card) 92%, transparent);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
@@ -268,7 +268,7 @@ input.num { width: 84px; text-align: center; flex-shrink: 0; }
 .term-state.closed::before, .term-state.exited::before { color: var(--danger); }
 .icon-btn { background: none; border: 0; color: inherit; min-width: 36px; height: 32px; border-radius: 8px; font-size: 14px; font-weight: 600; }
 .icon-btn:active { background: rgba(255, 255, 255, 0.1); }
-.term-host { flex: 1; min-height: 0; padding: 4px 0 0 6px; overflow: hidden; }
+.term-host { flex: 1; min-height: 0; padding: 4px 0 0 6px; overflow: hidden; touch-action: none; }
 .term-host .xterm { height: 100%; }
 .keybar { display: flex; gap: 5px; padding: 6px 8px; overflow-x: auto; scrollbar-width: none; background: #161920; flex-shrink: 0; }
 .keybar.wrap { flex-wrap: wrap; background: transparent; padding: 0; }
@@ -276,6 +276,16 @@ input.num { width: 84px; text-align: center; flex-shrink: 0; }
 .keybar.wrap .key { background: var(--soft); color: var(--text); }
 .key:active { background: #3a3f4b; }
 .key.on { background: var(--accent); color: var(--accent-text); }
+
+.claude-dir { font-size: 12px; color: #8b909c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; padding-left: 8px; }
+.composer { display: flex; align-items: flex-end; gap: 8px; padding: 6px 8px 8px; background: #161920; flex-shrink: 0; }
+.composer textarea { flex: 1; min-width: 0; max-height: 132px; resize: none; padding: 9px 12px; border-radius: 12px; border: 1px solid #2f3440; background: #0f1115; color: #e6e6e6; font: inherit; font-size: 16px; line-height: 1.3; }
+.composer button { flex-shrink: 0; width: 42px; height: 42px; border-radius: 12px; border: 0; background: var(--accent); color: var(--accent-text); font-size: 18px; font-weight: 700; }
+.composer button.attach { background: #232833; color: inherit; }
+.text-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.sheet pre.output { -webkit-user-select: text; user-select: text; }
+.link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; }
+.composer button:disabled { opacity: 0.45; }
 
 /* ---------- files ---------- */
 .crumbs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }

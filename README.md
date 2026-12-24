@@ -17,7 +17,8 @@ The program speaks **Russian and English**; you pick the language.
 | Screenshot (whole screen, window or monitor), original PNG | ✅ | ✅ |
 | Live screen (choose FPS and quality) | ✅ | — |
 | Terminal: full PTY, several tabs, reconnects, special keys | ✅ | shell mode |
-| Files: browse, download (folders as zip), upload, rename, move to trash | ✅ | ✅ |
+| Claude: a Claude Code session that starts with the computer, keeps running and goes on with its conversation after a restart; attach photos and files, copy its answers | ✅ | — |
+| Files: browse, view pictures and text, download (folders as zip), upload, rename, move to trash | ✅ | ✅ |
 | Shut down / reboot / sleep / lock / log out, with a timer | ✅ | ✅ |
 | Processes by CPU or memory, end a process | ✅ | ✅ |
 | System: CPU, memory, disk, temperature, battery, network | ✅ | ✅ |
@@ -33,7 +34,7 @@ The program speaks **Russian and English**; you pick the language.
 
 The chat column is a fallback, off by default. If the Mini App link stops working, turn it on in Settings → **Chat buttons (fallback)** or with `omaremote set chat_controls true`. It needs a PIN, like the Mini App: it cannot be turned on without one, and the chat asks for the PIN before any action (see Security).
 
-**Alerts in Telegram:** the computer came online or woke up, it is about to sleep or shut down, low battery, high temperature, disk almost full, a stranger wrote to the bot, a wrong PIN. Optionally, desktop notifications are forwarded to the chat.
+**Alerts in Telegram:** the computer came online or woke up, it is about to sleep or shut down, low battery, high temperature, disk almost full, a stranger wrote to the bot, a wrong PIN, Claude finished or needs an answer while its tab is closed (the message includes the answer; Settings → Claude turns it off). Optionally, desktop notifications are forwarded to the chat.
 
 ## Install
 
@@ -49,7 +50,7 @@ Paste this into a terminal (bash, zsh or fish). It stops at the first failure: t
 
 ```bash
 bash -euo pipefail -c '
-ver=v0.1.3
+ver=v0.2.0
 file=omaremote-$ver-linux-$(uname -m).tar.gz
 base=https://github.com/voidsecurity404/omaremote/releases/download/$ver
 tmp=$(mktemp -d)

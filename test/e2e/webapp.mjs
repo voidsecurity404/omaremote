@@ -189,6 +189,15 @@ async function unlock(code = '2580') {
   await waitFor(appReady, 'panel after unlock', 10000)
 }
 const tab = name => click(name, '.tabbtn')
+// One finger dragged over the visible terminal by dy pixels.
+async function swipe(dy) {
+  const p = await evaluate(`(() => { const b = [...document.querySelectorAll('.term-host')].filter(${VISIBLE})[0].getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 } })()`)
+  const touch = (type, y) => send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: p.x, y }] })
+  await touch('touchStart', p.y - dy / 2)
+  for (let i = 1; i <= 10; i++) { await touch('touchMove', p.y - dy / 2 + dy * i / 10); await sleep(16) }
+  await touch('touchEnd')
+  await sleep(700)
+}
 
 // The WebApp's catalogs, read from its source: every key, and each
 // language's own strings (to switch the UI by its labels).
@@ -317,11 +326,89 @@ await step('terminal: create, run a command, see output', async () => {
   await waitFor(`!document.querySelector('.key.on')`, 'Ctrl released')
 })
 
+await step('terminal: a finger scrolls the output up and down', async () => {
+  await clickSel('.term-host')
+  await typeText('clear; seq 1 300')
+  await pressEnter()
+  const rows = `[...document.querySelectorAll('.xterm-rows')].filter(${VISIBLE})[0].textContent`
+  await waitFor(`${rows}.includes('300')`, 'long output')
+  await swipe(250)
+  if (await evaluate(`${rows}.includes('300')`)) throw new Error('did not scroll up')
+  await swipe(-300); await swipe(-300)
+  await waitFor(`${rows}.includes('300')`, 'back at the end', 2000)
+  await typeText('clear; echo e2e-4""2')
+  await pressEnter()
+})
+
 await step('terminal survives tab switches (stays attached)', async () => {
   await tab('Home')
   await tab('Terminal')
   await waitFor(`document.querySelector('.xterm-rows')?.textContent.includes('e2e-42')`, 'scrollback kept')
   await waitFor(hasText('Connected', '.term-state'), 'still connected')
+})
+
+await step('claude tab: attaches to the running session, sends a message, restarts', async () => {
+  const screen = `[...document.querySelectorAll('.xterm-rows')].at(-1)?.textContent`
+  await tab('Claude')
+  await waitFor(`${screen}.includes('fake-claude ready')`, 'session started before the tab was opened', 10000)
+  await clickSel('.composer textarea')
+  await typeText('hello-claude')
+  await clickSel('.composer .send')
+  await waitFor(`${screen}.includes('got:[200~hello-claude[201~')`, 'message arrived as one paste, then Enter', 10000)
+  await waitFor(`document.querySelector('.composer textarea').value === ''`, 'message box cleared')
+  await shot('claude')
+  // Claude scrolls its own screen on mouse wheel reports: 64 up, 65 down.
+  await swipe(200)
+  await waitFor(`${screen}.includes('[<64;')`, 'finger down scrolls Claude up', 2000)
+  if (await evaluate(`${screen}.includes('[<65;')`)) throw new Error('scrolled the wrong way')
+  await swipe(-200)
+  await waitFor(`${screen}.includes('[<65;')`, 'finger up scrolls Claude down', 2000)
+  await tab('Terminal')
+  await waitFor(`document.querySelectorAll('.term-tab:not(.add)').length === 1`, 'not listed among the terminals')
+  await tab('Claude')
+  await waitFor(`${screen}.includes('hello-claude')`, 'still attached')
+  // Restart asks first, then a fresh session takes its place by itself.
+  await clickSel('.icon-btn[title="Restart"]')
+  await sleep(300)
+  await waitFor(`${screen}.includes('hello-claude')`, 'cancelled restart changes nothing')
+  await evaluate(`window.__popupAnswer = 'fresh'`)
+  await clickSel('.icon-btn[title="Restart"]')
+  await waitFor(`${screen}?.includes('fake-claude ready') && !${screen}.includes('hello-claude')`, 'new session', 15000)
+  await evaluate(`window.__popupAnswer = ''`)
+})
+
+await step('claude: attach a file, keep the draft, copy the answer, message in the chat only when away', async () => {
+  const notices = async () => (await (await fetch(`${tg}/_test/calls?since=0`)).json()).filter(c => c.method === 'sendMessage' && String(c.params.text).includes('Claude has finished'))
+  fs.writeFileSync(path.join(home, 'e2e photo.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'))
+  const { root } = await send('DOM.getDocument')
+  const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '.composer input[type=file]' })
+  await send('DOM.setFileInputFiles', { nodeId, files: [path.join(home, 'e2e photo.png')] })
+  const value = `document.querySelector('.composer textarea')?.value`
+  await waitFor(`${value}?.startsWith('"/') && ${value}.includes('e2e photo') && ${value}.endsWith('.png" ')`, 'path of the uploaded file in the message', 10000)
+  await load() // the phone closed the panel
+  await unlock()
+  await tab('Claude')
+  await waitFor(`${value}?.includes('e2e photo')`, 'draft kept')
+  await waitFor(hasText('Connected', '.term-state'), 'connected', 10000)
+  await clickSel('.composer textarea')
+  await typeText('answer')
+  await clickSel('.composer .send')
+  await waitFor(`localStorage.getItem('omaremote.claudeDraft') === null`, 'draft gone once sent')
+  await sleep(800)
+  await clickSel('.icon-btn[title="Text to copy"]')
+  await waitFor(hasText('e2e final answer', '.sheet pre'), 'last answer as text')
+  await waitFor(hasText('fake-claude ready', '.sheet pre'), 'screen as text')
+  await shot('claude-text')
+  await evaluate(`document.querySelector('.sheet-backdrop').click()`)
+  if ((await notices()).length) throw new Error('message in the chat although the tab is open')
+  await clickSel('.composer textarea')
+  await typeText('later answer')
+  await clickSel('.composer .send')
+  await sleep(300)
+  await tab('Home')
+  await sleep(4000)
+  const got = await notices()
+  if (got.length !== 1 || !got[0].params.text.includes('e2e final answer') || !JSON.stringify(got[0].params).includes('?tab=claude')) throw new Error('notices: ' + JSON.stringify(got))
 })
 
 await step('files: lists home and opens a folder', async () => {
@@ -353,6 +440,59 @@ await step('files: download makes a one-time link via Telegram.downloadFile', as
   if ((await fetch(link)).status !== 404) throw new Error('link was reusable')
   await shot('files-sheet')
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+})
+
+await step('files: view a text and a picture', async () => {
+  const p = path.join(home, 'e2e-view')
+  fs.mkdirSync(p, { recursive: true })
+  fs.writeFileSync(path.join(p, 'note.txt'), 'read me here')
+  fs.copyFileSync(path.join(home, 'e2e photo.png'), path.join(p, 'pic.png'))
+  await evaluate(`localStorage.setItem('omaremote.filesPath', ${JSON.stringify(p)})`)
+  await load()
+  await unlock()
+  await tab('Files')
+  await click('note.txt', '.file')
+  await click('View', '.sheet button')
+  await waitFor(hasText('read me here', '.sheet pre'), 'text shown')
+  await evaluate(`document.querySelector('.sheet-backdrop').click()`)
+  await click('pic.png', '.file')
+  await click('View', '.sheet button')
+  await waitFor(`document.querySelector('.sheet img')?.naturalWidth === 1`, 'picture shown')
+  await evaluate(`document.querySelector('.sheet-backdrop').click()`)
+})
+
+await step('files: rename; a name left half-typed never reaches the next file', async () => {
+  fs.rmSync(path.join(home, 'e2e-renamed.txt'), { force: true }) // from an earlier run
+  fs.writeFileSync(path.join(home, 'e2e-other.txt'), 'x')
+  const field = `document.querySelector('.sheet .field input')`
+  const setField = v => evaluate(`(e => { e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('input', { bubbles: true })) })(${field})`)
+  await evaluate(`localStorage.setItem('omaremote.filesPath', ${JSON.stringify(home)})`)
+  await load()
+  await unlock()
+  await tab('Files')
+  await click('e2e-download.txt', '.file')
+  await waitFor(`${field}?.value === 'e2e-download.txt'`, 'current name in the field')
+  await setField('')
+  await sleep(150)
+  if (await evaluate(`${field}.value`) !== '') throw new Error('the name field cannot be emptied')
+  await setField('half-typed.txt')
+  await evaluate('window.__confirmAnswer = false')
+  await evaluate(`document.querySelector('.sheet-backdrop').click()`)
+  await click('e2e-other.txt', '.file')
+  await waitFor(`${field}?.value === 'e2e-other.txt'`, 'own name of the next file')
+  await setField('e2e-renamed.txt')
+  await click('✏️', '.sheet button')
+  await waitFor(hasText('e2e-renamed.txt', '.file-list'), 'renamed file listed', 10000)
+  if (!fs.existsSync(path.join(home, 'e2e-renamed.txt')) || !fs.existsSync(path.join(home, 'e2e-download.txt'))) throw new Error('wrong file renamed')
+})
+
+await step('screen: leaving the page while live view starts leaves no stream', async () => {
+  await tab('Screen')
+  await waitFor(finder('Live', '.btn') + ' !== null', 'live button')
+  await evaluate(`(() => { ${finder('Live', '.btn')}.click(); ${finder('Files', '.tabbtn')}.click() })()`)
+  await sleep(2500)
+  const frames = await evaluate(`new Promise(r => { let n = 0; const o = URL.createObjectURL; URL.createObjectURL = b => { n++; return o.call(URL, b) }; setTimeout(() => { URL.createObjectURL = o; r(n) }, 2000) })`)
+  if (frames) throw new Error(frames + ' frames still arriving')
 })
 
 await step('security: change the PIN with the pin pad (twice)', async () => {

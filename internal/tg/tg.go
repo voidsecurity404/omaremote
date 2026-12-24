@@ -27,6 +27,8 @@ type APIError struct {
 	Code        int
 	Description string
 	RetryAfter  int
+	// foreign: the answer was not Telegram's (a captive portal, a proxy).
+	foreign bool
 }
 
 func (e *APIError) Error() string {
@@ -36,7 +38,7 @@ func (e *APIError) Error() string {
 // IsUnauthorized reports a revoked or wrong token.
 func IsUnauthorized(err error) bool {
 	var e *APIError
-	return errors.As(err, &e) && (e.Code == 401 || e.Code == 404)
+	return errors.As(err, &e) && !e.foreign && (e.Code == 401 || e.Code == 404)
 }
 
 // IsConflict reports another getUpdates consumer or an active webhook.
@@ -68,6 +70,11 @@ func New(token, base string) *Client {
 				IdleConnTimeout:     90 * time.Second,
 				TLSHandshakeTimeout: 15 * time.Second,
 				ForceAttemptHTTP2:   true,
+				// After a suspend or a network change the old connection is
+				// silently dead. Without these pings requests keep going into
+				// it, and the bot stays offline, until the kernel gives up
+				// (about 15 minutes).
+				HTTP2: &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second},
 			},
 		},
 	}
@@ -104,7 +111,7 @@ func (c *Client) do(req *http.Request, out any) error {
 	}
 	var env envelope
 	if err := json.Unmarshal(body, &env); err != nil {
-		return &APIError{Code: resp.StatusCode, Description: "unexpected response: " + http.StatusText(resp.StatusCode)}
+		return &APIError{Code: resp.StatusCode, Description: "unexpected response: " + http.StatusText(resp.StatusCode), foreign: true}
 	}
 	if !env.OK {
 		e := &APIError{Code: env.ErrorCode, Description: env.Description}

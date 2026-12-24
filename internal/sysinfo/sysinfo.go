@@ -152,12 +152,7 @@ func (s *Sampler) Snapshot(ctx context.Context) Snapshot {
 	snap.CPU.Model, snap.CPU.FreqMHz = cpuInfo()
 	if len(cur) > 0 && len(s.cpuPrev) == len(cur) {
 		for i := range cur {
-			busy := float64(cur[i][0] - s.cpuPrev[i][0])
-			total := float64(cur[i][1] - s.cpuPrev[i][1])
-			pct := 0.0
-			if total > 0 {
-				pct = round1(100 * busy / total)
-			}
+			pct := cpuPercent(s.cpuPrev[i], cur[i])
 			if i == 0 {
 				snap.CPU.Percent = pct
 			} else {
@@ -185,6 +180,15 @@ func (s *Sampler) Snapshot(ctx context.Context) Snapshot {
 	snap.GPU = readGPU(ctx)
 	snap.Users = countUsers()
 	return snap
+}
+
+// cpuPercent is the busy share between two readings of {busy, total}. The
+// kernel's counters can step back (suspend, a core going offline).
+func cpuPercent(prev, cur [2]uint64) float64 {
+	if cur[0] <= prev[0] || cur[1] <= prev[1] {
+		return 0
+	}
+	return min(100, round1(100*float64(cur[0]-prev[0])/float64(cur[1]-prev[1])))
 }
 
 func round1(f float64) float64 { return float64(int(f*10+0.5)) / 10 }
@@ -313,7 +317,7 @@ func readDisks() []Disk {
 		}
 		total := st.Blocks * uint64(st.Bsize)
 		free := st.Bavail * uint64(st.Bsize)
-		if total == 0 {
+		if total == 0 || st.Blocks-st.Bfree+st.Bavail == 0 {
 			continue
 		}
 		// btrfs subvolumes of one device report identical numbers; show once.

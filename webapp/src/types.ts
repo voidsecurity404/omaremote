@@ -44,11 +44,14 @@ export interface Proc { pid: number; ppid: number; name: string; user: string; s
 export interface Monitor { name: string; description: string; width: number; height: number; focused: boolean; scale: number }
 
 export interface FileEntry { name: string; path: string; size: number; mode: string; mod_time: string; is_dir: boolean; symlink: boolean; hidden: boolean; mime?: string }
-export interface Listing { path: string; parent?: string; entries: FileEntry[]; total: number }
+export interface Listing { path: string; parent?: string; entries: FileEntry[]; total: number; hidden?: boolean }
 
 export interface ExecResult { output: string; exit_code: number; duration: number; timed_out: boolean; cancelled: boolean; truncated: boolean; error?: string }
 
-export interface TermInfo { id: string; title: string; created: string; clients: number; exited: boolean; exit_code: number; cols: number; rows: number }
+export interface TermInfo { id: string; title: string; kind: string; created: string; clients: number; exited: boolean; exit_code: number; cols: number; rows: number }
+
+/** The Claude Code session the daemon keeps running; id is its terminal. */
+export interface ClaudeState { enabled: boolean; id: string; dir: string; error: string }
 
 export interface Macro { id: string; name: string; icon?: string; command: string; confirm?: boolean }
 
@@ -75,6 +78,9 @@ export interface Settings {
   record_seconds: number
   show_hidden: boolean
   elevation_minutes: number
+  claude_enabled: boolean
+  claude_dir: string
+  claude_notify: boolean
 }
 
 export interface SessionInfo { id: string; created: string; last_seen: string; elevated: boolean; agent: string; ip: string; current: boolean }

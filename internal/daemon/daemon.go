@@ -54,6 +54,10 @@ type App struct {
 	started   time.Time
 	encrypted bool
 
+	// life serialises switching the remote on, off and over. Two at once would
+	// leave a second bot or web server running that nothing stops.
+	life sync.Mutex
+
 	mu         sync.Mutex
 	enabled    bool
 	bot        *bot.Bot
@@ -69,6 +73,8 @@ type App struct {
 	secAlerts  map[string]time.Time
 	debounce   *time.Timer
 	ctx        context.Context
+
+	claude claudeKeeper
 }
 
 // New opens the stores. Run starts everything.
@@ -126,6 +132,8 @@ func (a *App) Run(ctx context.Context) error {
 	a.Changed()
 	<-ctx.Done()
 	a.log.Info("shutting down")
+	a.life.Lock()
+	defer a.life.Unlock()
 	a.stopRemote()
 	a.terms.Close()
 	a.auditLog.Close()
@@ -154,6 +162,15 @@ func (a *App) configured() bool {
 
 // Enable starts the bot, the WebApp server and the tunnel.
 func (a *App) Enable(source string) error {
+	a.life.Lock()
+	defer a.life.Unlock()
+	return a.enableLocked(source)
+}
+
+func (a *App) enableLocked(source string) error {
+	if a.ctx != nil && a.ctx.Err() != nil {
+		return errors.New("omaremote is shutting down")
+	}
 	if !a.configured() {
 		return errors.New("set the bot token and your Telegram ID first")
 	}
@@ -164,6 +181,7 @@ func (a *App) Enable(source string) error {
 	if err := a.startWeb(); err != nil {
 		a.log.Error("web server failed", "err", err)
 	}
+	a.syncClaude()
 	a.auditLog.Add(audit.Entry{Source: source, Action: "enable", OK: true})
 	a.Changed()
 	return nil
@@ -171,6 +189,12 @@ func (a *App) Enable(source string) error {
 
 // Disable stops all remote access.
 func (a *App) Disable(source string) {
+	a.life.Lock()
+	defer a.life.Unlock()
+	a.disableLocked(source)
+}
+
+func (a *App) disableLocked(source string) {
 	a.mu.Lock()
 	a.enabled = false
 	a.mu.Unlock()
@@ -190,6 +214,7 @@ func (a *App) stopRemote() {
 		w.Close()
 	}
 	a.sessions.RevokeAll()
+	a.stopClaude()
 	a.terms.KillAll()
 	a.jobs.StopAll()
 }
@@ -377,12 +402,14 @@ func (a *App) Panic(source string) {
 	a.auditLog.Add(audit.Entry{Source: source, Action: "panic", OK: true})
 	a.pwr.Cancel()
 	_, _ = a.store.Update(func(c *config.Config) error { c.Autostart = false; return nil })
+	// Let the bot's last reply leave before it stops.
+	time.Sleep(700 * time.Millisecond)
+	a.life.Lock()
 	a.mu.Lock()
 	a.enabled = false
 	a.mu.Unlock()
-	// Let the bot's last reply leave before it stops.
-	time.Sleep(700 * time.Millisecond)
 	a.stopRemote()
+	a.life.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -488,14 +515,16 @@ func (a *App) HandleControl(ctx context.Context, cmd string, raw json.RawMessage
 		a.Disable(audit.SourcePanel)
 		return a.Status(), nil
 	case "toggle":
+		a.life.Lock()
+		defer a.life.Unlock()
 		a.mu.Lock()
 		on := a.enabled
 		a.mu.Unlock()
 		if on {
-			a.Disable(audit.SourcePanel)
+			a.disableLocked(audit.SourcePanel)
 			return a.Status(), nil
 		}
-		err := a.Enable(audit.SourcePanel)
+		err := a.enableLocked(audit.SourcePanel)
 		return a.Status(), err
 	case "set_token":
 		var args struct {
@@ -582,6 +611,8 @@ func (a *App) HandleControl(ctx context.Context, cmd string, raw json.RawMessage
 		a.applyConfig()
 		return a.Status(), nil
 	case "restart_tunnel":
+		a.life.Lock()
+		defer a.life.Unlock()
 		a.mu.Lock()
 		on := a.enabled
 		a.mu.Unlock()
@@ -590,6 +621,8 @@ func (a *App) HandleControl(ctx context.Context, cmd string, raw json.RawMessage
 		}
 		err := a.startWeb()
 		return a.Status(), err
+	case "claude_event":
+		return nil, a.claudeEvent(raw)
 	case "power_cancel":
 		return map[string]bool{"cancelled": a.pwr.Cancel()}, nil
 	}
@@ -636,6 +669,8 @@ func (a *App) setAdmin(id int64) (any, error) {
 }
 
 func (a *App) restartIfEnabled() {
+	a.life.Lock()
+	defer a.life.Unlock()
 	a.mu.Lock()
 	on := a.enabled
 	a.mu.Unlock()
@@ -645,9 +680,21 @@ func (a *App) restartIfEnabled() {
 			a.log.Error("web server failed", "err", err)
 		}
 	} else if a.configured() && a.store.Get().Autostart {
-		_ = a.Enable(audit.SourcePanel)
+		_ = a.enableLocked(audit.SourcePanel)
 	}
 	a.Changed()
+}
+
+func (a *App) restartWebIfEnabled() error {
+	a.life.Lock()
+	defer a.life.Unlock()
+	a.mu.Lock()
+	on := a.enabled
+	a.mu.Unlock()
+	if !on {
+		return nil
+	}
+	return a.startWeb()
 }
 
 func (a *App) setOption(args setArgs) (any, error) {
@@ -719,13 +766,8 @@ func (a *App) setOption(args setArgs) (any, error) {
 	}
 	a.auditLog.Add(audit.Entry{Source: audit.SourcePanel, Action: "settings." + args.Key, OK: true})
 	if restartWeb {
-		a.mu.Lock()
-		on := a.enabled
-		a.mu.Unlock()
-		if on {
-			if err := a.startWeb(); err != nil {
-				return nil, err
-			}
+		if err := a.restartWebIfEnabled(); err != nil {
+			return nil, err
 		}
 	}
 	a.applyConfig()
@@ -755,6 +797,7 @@ func (a *App) applyConfig() {
 	if b != nil {
 		b.RefreshMenu()
 	}
+	go a.syncClaude() // stopping the old one can take a few seconds
 	a.Changed()
 }
 

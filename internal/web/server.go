@@ -93,8 +93,24 @@ func (s *Server) Close() {
 	socks := s.sockets
 	s.sockets = map[*websocket.Conn]struct{}{}
 	s.mu.Unlock()
+	// Say goodbye to all at once, and not for long: a phone that lost its
+	// network never answers, and systemd kills a service that stops slowly.
+	var wg sync.WaitGroup
 	for c := range socks {
-		c.Close(websocket.StatusGoingAway, "server stopped")
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.Close(websocket.StatusGoingAway, "server stopped")
+		}()
+	}
+	closed := make(chan struct{})
+	go func() { wg.Wait(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		for c := range socks {
+			go c.CloseNow()
+		}
 	}
 	if s.srv == nil {
 		return
@@ -157,12 +173,16 @@ func (s *Server) routes() http.Handler {
 	api("DELETE /api/power", s.handlePowerCancel)
 	elevated("POST /api/exec", s.handleExec)
 	api("GET /api/terminals", s.handleTerminals)
+	api("GET /api/claude", s.handleClaude)
+	elevated("GET /api/claude/answer", s.handleClaudeAnswer)
+	elevated("POST /api/claude/restart", s.handleClaudeRestart)
 	elevated("POST /api/terminals", s.handleTerminalCreate)
 	elevated("DELETE /api/terminals/{id}", s.handleTerminalDelete)
 	mux.HandleFunc("GET "+p+"/api/ws/terminal/{id}", s.handleTerminalWS)
 	mux.HandleFunc("GET "+p+"/api/ws/screen", s.handleScreenWS)
 
 	elevated("GET /api/files", s.handleFiles)
+	elevated("GET /api/files/view", s.handleFileView)
 	elevated("POST /api/files/link", s.handleFileLink)
 	elevated("POST /api/files/upload", s.handleUpload)
 	elevated("POST /api/files/mkdir", s.handleMkdir)
