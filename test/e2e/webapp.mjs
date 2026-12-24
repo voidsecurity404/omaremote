@@ -459,12 +459,12 @@ await step('tasks: run in the background, watch its output, plan one for later',
   await evaluate(`document.querySelector('.sheet-backdrop').click()`)
   await click('New task', '.btn')
   await click('Claude', '.sheet .segmented button')
-  await type('.sheet textarea', 'tidy up')
+  await type('.sheet textarea', 'Run the tests and fix what fails')
   await click('Repeat', '.sheet .segmented button')
   await click('Sun', '.sheet .days .btn')
   await shot('task-plan')
   await click('Save', '.sheet .btn')
-  await waitFor(hasText('tidy up', '.plan .row-title'), 'planned')
+  await waitFor(hasText('Run the tests and fix what fails', '.plan .row-title'), 'planned')
   await waitFor(`/Mon Tue Wed Thu Fri Sat \\d\\d:\\d\\d · next/.test(document.querySelector('.plan .row-hint')?.textContent)`, 'its days')
   await shot('tasks')
 })
@@ -472,6 +472,7 @@ await step('tasks: run in the background, watch its output, plan one for later',
 await step('history and health pages', async () => {
   await more('History')
   await waitFor(`document.querySelectorAll('.chart-line').length >= 5`, 'charts')
+  await sleep(3000) // the last message has to leave the picture
   const { x, y } = await evaluate(`(() => { const r = document.querySelector('.chart').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 40 } })()`)
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
   await waitFor(`!!document.querySelector('.chart-cross')`, 'value under the finger')

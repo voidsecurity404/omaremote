@@ -2,7 +2,7 @@
 
 Control your [Omarchy](https://omarchy.org) computer from Telegram: a locked **Mini App** inside your bot does the work, and an **Omarchy bar widget** sets it up and shows who is connected.
 
-![Omaremote in Telegram: lock screen, home and terminal](packaging/omarchy-plugin/preview.png)
+![Omaremote in Telegram: lock screen, home, a scheduled Claude task and 24-hour history](packaging/omarchy-plugin/preview.png)
 
 Everything happens in the Mini App. The chat only holds one **Open control panel** button (plus the **Control** menu button) and alerts. Every time the panel opens it is locked until you enter your PIN or use Face ID / fingerprint.
 

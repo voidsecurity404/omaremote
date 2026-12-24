@@ -7,9 +7,9 @@
 #
 # Any failure stops it. In order, it:
 #
-#  1. downloads the Omaremote release pinned below from GitHub and checks it
-#     against the SHA-256 sum pinned below; nothing is extracted or run unless
-#     the sum matches;
+#  1. downloads the Omaremote release pinned below from GitHub (at most 20 MiB
+#     and 10 minutes) and checks it against the SHA-256 sum pinned below;
+#     nothing is extracted or run unless the sum matches;
 #  2. runs that release's installer without its copy of this widget: it puts
 #     the program in ~/.local/bin/omaremote and runs it as the systemd user
 #     service omaremote.service, started now and at every login (no root);
@@ -40,7 +40,11 @@ trap 'rm -rf "$tmp"' EXIT
 
 echo "==> Downloading Omaremote $version ($arch)"
 echo "    $url"
-curl --fail --location --proto '=https' --tlsv1.2 --progress-bar -o "$tmp/$name.tar.gz" "$url"
+# Bounded: the archive is about 4 MB, so anything over 20 MiB is refused, and
+# a stalled download ends instead of hanging.
+curl --fail --location --proto '=https' --tlsv1.2 --progress-bar \
+  --connect-timeout 20 --max-time 600 --max-filesize 20971520 \
+  -o "$tmp/$name.tar.gz" "$url"
 
 echo "==> Checking its SHA-256 sum"
 (cd "$tmp" && echo "$sum  $name.tar.gz" | sha256sum --check --strict -)
