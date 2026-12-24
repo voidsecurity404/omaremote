@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"omaremote/internal/audit"
+	"omaremote/internal/core"
 	"omaremote/internal/i18n"
 	"omaremote/internal/paths"
 )
@@ -55,38 +56,91 @@ func claudeSettings(exe string) string {
 	return string(b)
 }
 
-// savedClaude is the conversation to go on with after a restart.
+// savedClaude is the conversation to go on with in a folder.
 type savedClaude struct {
 	Session string `json:"session"`
 	Dir     string `json:"dir"`
 }
 
+const maxClaudeDirs = 20
+
 func claudeFile() string { return filepath.Join(paths.StateDir(), "claude.json") }
+
+// conversations returns the saved ones, the latest first.
+func conversations() []savedClaude {
+	b, err := os.ReadFile(claudeFile())
+	if err != nil {
+		return nil
+	}
+	var list []savedClaude
+	if json.Unmarshal(b, &list) == nil {
+		return list
+	}
+	var one savedClaude // written by 0.2.0
+	if json.Unmarshal(b, &one) == nil && one.Session != "" {
+		return []savedClaude{one}
+	}
+	return nil
+}
 
 // lastConversation returns the conversation to resume in dir, or "".
 func lastConversation(dir string) string {
-	var s savedClaude
-	b, err := os.ReadFile(claudeFile())
-	if err != nil || json.Unmarshal(b, &s) != nil || s.Dir != dir {
-		return ""
+	for _, c := range conversations() {
+		if c.Dir == dir {
+			return c.Session
+		}
 	}
-	return s.Session
+	return ""
 }
 
-// saveConversation remembers the conversation ("" forgets it).
+// saveConversation remembers dir's conversation ("" forgets it).
 func saveConversation(session, dir string) {
-	if session == "" {
-		_ = os.Remove(claudeFile())
+	old := conversations()
+	if len(old) > 0 && old[0].Dir == dir && old[0].Session == session {
 		return
 	}
-	if lastConversation(dir) == session || paths.EnsureDir(paths.StateDir()) != nil {
-		return
+	list := []savedClaude{}
+	if session != "" {
+		list = append(list, savedClaude{Session: session, Dir: dir})
 	}
-	b, _ := json.Marshal(savedClaude{Session: session, Dir: dir})
-	tmp := claudeFile() + ".tmp"
-	if os.WriteFile(tmp, b, 0o600) == nil {
-		_ = os.Rename(tmp, claudeFile())
+	for _, c := range old {
+		if c.Dir != dir && len(list) < maxClaudeDirs {
+			list = append(list, c)
+		}
 	}
+	b, _ := json.Marshal(list)
+	_ = paths.WriteFile(claudeFile(), b)
+}
+
+// ClaudeDirs implements core.Host: folders with a conversation, then the
+// projects found in the usual places.
+func (a *App) ClaudeDirs() []core.ClaudeDir {
+	out := []core.ClaudeDir{}
+	seen := map[string]bool{}
+	add := func(p string, recent bool) {
+		if st, err := os.Stat(p); err == nil && st.IsDir() && !seen[p] {
+			seen[p] = true
+			out = append(out, core.ClaudeDir{Path: p, Recent: recent})
+		}
+	}
+	for _, c := range conversations() {
+		add(c.Dir, true)
+	}
+	add(a.store.Get().Claude.WorkDir(), false)
+	for _, d := range []string{"Work", "Projects", "projects", "Code", "code", "src", "dev"} {
+		root := filepath.Join(paths.Home(), d)
+		es, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		add(root, false)
+		for _, e := range es {
+			if len(out) < 100 && !strings.HasPrefix(e.Name(), ".") {
+				add(filepath.Join(root, e.Name()), false)
+			}
+		}
+	}
+	return out
 }
 
 // claudeEvent handles one hook.
@@ -106,7 +160,7 @@ func (a *App) claudeEvent(raw json.RawMessage) error {
 	case "SessionStart":
 		// A conversation exists on disk only after its first message.
 		if e.Source == "clear" {
-			saveConversation("", "")
+			saveConversation("", k.dir)
 		} else if e.Source != "startup" {
 			saveConversation(e.Session, k.dir)
 		}
@@ -177,7 +231,7 @@ func (a *App) RestartClaude(source string, fresh bool) {
 	id := k.id
 	k.id = "" // what the old one still reports no longer counts
 	if fresh {
-		saveConversation("", "")
+		saveConversation("", k.dir)
 		k.answer = ""
 	}
 	k.mu.Unlock()

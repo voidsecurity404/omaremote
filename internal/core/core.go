@@ -3,6 +3,7 @@
 package core
 
 import (
+	"context"
 	"time"
 
 	"omaremote/internal/audit"
@@ -12,6 +13,7 @@ import (
 	"omaremote/internal/screen"
 	"omaremote/internal/shellexec"
 	"omaremote/internal/sysinfo"
+	"omaremote/internal/tasks"
 	"omaremote/internal/terminal"
 )
 
@@ -79,6 +81,37 @@ type ClaudeState struct {
 	Error   string `json:"error"` // one of the Claude* reasons, or ""
 }
 
+// Levels of a Check.
+const (
+	LevelOK    = "ok"
+	LevelWarn  = "warn"
+	LevelError = "err"
+)
+
+// Check is one line of the health page.
+type Check struct {
+	ID     string `json:"id"`
+	Level  string `json:"level"`
+	Detail string `json:"detail"`
+}
+
+// UpdateState describes the installed version and a newer one, if any.
+type UpdateState struct {
+	Current    string `json:"current"`
+	Latest     string `json:"latest"`
+	Available  bool   `json:"available"`
+	Possible   bool   `json:"possible"` // this installation can update itself
+	State      string `json:"state"`    // "", downloading or installing
+	Error      string `json:"error"`
+	CheckError string `json:"check_error"`
+}
+
+// ClaudeDir is a folder Claude can work in.
+type ClaudeDir struct {
+	Path   string `json:"path"`
+	Recent bool   `json:"recent"` // it has a conversation to go on with
+}
+
 // Host is the running daemon.
 type Host interface {
 	Config() config.Config
@@ -93,7 +126,14 @@ type Host interface {
 	// RestartClaude starts Claude again, going on with its conversation or
 	// with a fresh one.
 	RestartClaude(source string, fresh bool)
+	// ClaudeDirs lists folders to work in, the latest first.
+	ClaudeDirs() []ClaudeDir
 	Jobs() *shellexec.Runner
+	Tasks() *tasks.Manager
+	History() *sysinfo.History
+	Health(ctx context.Context) []Check
+	Update(ctx context.Context) UpdateState
+	StartUpdate(source string) error
 	Sys() *sysinfo.Sampler
 	Recorder() *screen.Recorder
 	Sessions() *auth.Sessions

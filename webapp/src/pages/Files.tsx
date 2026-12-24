@@ -31,6 +31,8 @@ export function FilesPage() {
   // The new name being typed; null shows the file's own name.
   const [renaming, setRenaming] = useState<string | null>(null)
   const [view, setView] = useState<{ image?: string; text?: string; cut?: boolean } | null>(null)
+  const [query, setQuery] = useState('')
+  const [found, setFound] = useState<{ entries: FileEntry[]; complete: boolean } | null>(null)
   const [mkdir, setMkdir] = useState<string | null>(null)
   const [uploading, setUploading] = useState(0)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -57,10 +59,20 @@ export function FilesPage() {
   }
   useEffect(() => { void load() }, [hidden])
 
+  const search = async () => {
+    if (!query.trim()) return setFound(null)
+    try {
+      setFound(await get(`files/search?path=${encodeURIComponent(list?.path ?? path)}&q=${encodeURIComponent(query)}${hidden === null ? '' : `&hidden=${hidden ? 1 : 0}`}`))
+    } catch (e) {
+      toast(errorText(e), 'err')
+    }
+  }
+  const endSearch = () => { setFound(null); setQuery('') }
+
   const open = (e: FileEntry) => {
     haptic.tap()
     setFilter('')
-    if (e.is_dir) void load(e.path)
+    if (e.is_dir) { endSearch(); void load(e.path) }
     else {
       setRenaming(null)
       setView(null)
@@ -115,6 +127,7 @@ export function FilesPage() {
     try {
       await post('files/delete', { path: e.path })
       toast(t('files.deleted'), 'ok')
+      setFound(f => f && { ...f, entries: f.entries.filter(x => x.path !== e.path) })
       setSelected(null)
       void load()
     } catch (err) {
@@ -169,13 +182,13 @@ export function FilesPage() {
 
   if (!list) return <Spinner label={t('loading')} />
   const showsHidden = !!list.hidden
-  const entries = list.entries.filter(e => !filter || e.name.toLowerCase().includes(filter.toLowerCase()))
+  const entries = found ? found.entries : list.entries.filter(e => !filter || e.name.toLowerCase().includes(filter.toLowerCase()))
 
   return (
     <div class="page files">
       <div class="crumbs">
         {crumbs.map((c, i) => (
-          <button type="button" class="crumb" onClick={() => load(c.path)}>{i === 0 ? '⌂/' : c.label}</button>
+          <button type="button" class="crumb" onClick={() => { endSearch(); void load(c.path) }}>{i === 0 ? '⌂/' : c.label}</button>
         ))}
       </div>
       <div class="files-actions">
@@ -187,7 +200,12 @@ export function FilesPage() {
         <Button small kind="primary" onClick={() => fileInput.current?.click()}>{uploading ? `⏫ ${uploading}` : `⏫ ${t('files.upload')}`}</Button>
         <input ref={fileInput} type="file" multiple hidden onChange={e => upload((e.target as HTMLInputElement).files)} />
       </div>
-      {list.entries.length > 12 && <Field value={filter} onInput={setFilter} placeholder={t('files.filter')} />}
+      <div class="inline-form">
+        <Field value={query} onInput={v => { setQuery(v); if (!v) setFound(null) }} placeholder={t('files.search')} onEnter={search} />
+        {found ? <Button onClick={endSearch}>✕</Button> : <Button onClick={search}>🔎</Button>}
+      </div>
+      {found && <p class="muted small">{t(found.complete ? 'files.found' : 'files.found_some', String(found.entries.length))}</p>}
+      {!found && list.entries.length > 12 && <Field value={filter} onInput={setFilter} placeholder={t('files.filter')} />}
       {error && <ErrorBox error={error} onRetry={() => load()} />}
       {entries.length === 0 ? (
         <Empty icon="🗂">{t('files.empty')}</Empty>
@@ -198,12 +216,12 @@ export function FilesPage() {
               <span class="file-icon">{icon(e)}</span>
               <span class="file-main">
                 <span class="file-name">{e.name}{e.symlink ? ' ↪' : ''}</span>
-                <span class="file-meta">{e.is_dir ? dateTime(e.mod_time) : `${bytes(e.size)} · ${dateTime(e.mod_time)}`}</span>
+                <span class="file-meta">{found ? e.path.slice(0, -e.name.length - 1) || '/' : e.is_dir ? dateTime(e.mod_time) : `${bytes(e.size)} · ${dateTime(e.mod_time)}`}</span>
               </span>
               {!e.is_dir && <span class="chev">⋯</span>}
             </button>
           ))}
-          {list.total > list.entries.length && !showsHidden && <div class="muted small center">{t('files.hidden_count', String(list.total - list.entries.length))}</div>}
+          {!found && list.total > list.entries.length && !showsHidden && <div class="muted small center">{t('files.hidden_count', String(list.total - list.entries.length))}</div>}
         </div>
       )}
 
@@ -211,6 +229,7 @@ export function FilesPage() {
         {selected && (
           <div class="sheet-body">
             <p class="muted small mono break">{selected.path}</p>
+            {found && <Button block onClick={() => { const dir = selected.path.slice(0, -selected.name.length - 1) || '/'; closeSheet(); endSearch(); void load(dir) }}>📂 {t('files.show_folder')}</Button>}
             <p class="muted small">{bytes(selected.size)} · {selected.mode} · {dateTime(selected.mod_time)}</p>
             {view?.image && <img class="shot" src={view.image} alt={selected.name} />}
             {view?.text !== undefined && <pre class="output">{view.text || t('files.empty_file')}{view.cut ? '\n…' : ''}</pre>}

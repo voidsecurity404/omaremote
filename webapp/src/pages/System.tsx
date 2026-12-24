@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'preact/hooks'
 import { del, errorText, get, post } from '../api'
-import { Button, Card, Empty, ErrorBox, Field, Row, Segmented, Spinner, Tile } from '../components/ui'
+import { Button, Card, Empty, ErrorBox, Field, Row, Segmented, Sheet, Spinner, Tile } from '../components/ui'
 import { bytes, clock } from '../format'
 import { t } from '../i18n'
 import { poll, toast } from '../state'
 import { confirmDialog, haptic, popup } from '../telegram'
+import type { Nav } from '../app'
 import type { Proc, SystemInfo } from '../types'
 
 export function PowerPage() {
@@ -99,15 +100,21 @@ export function ProcessesPage() {
   }
   useEffect(() => poll(load, 3000), [sort])
 
-  const kill = async (p: Proc) => {
-    const id = await popup(p.name, `PID ${p.pid} · ${p.user}\n${p.command.slice(0, 160)}`, [
-      { id: 'term', type: 'default', text: t('ps.end') },
-      { id: 'kill', type: 'destructive', text: t('ps.kill') },
-      { id: '', type: 'cancel' },
-    ])
-    if (!id) return
+  const [selected, setSelected] = useState<Proc | null>(null)
+  const watch = async (p: Proc) => {
     try {
-      await post(`processes/${p.pid}/kill`, { force: id === 'kill' })
+      await post(`processes/${p.pid}/watch`)
+      setSelected(null)
+      toast(t('ps.watching'), 'ok')
+    } catch (e) {
+      toast(errorText(e), 'err')
+    }
+  }
+  const kill = async (p: Proc, force: boolean) => {
+    if (force && !(await confirmDialog(t('ps.kill_q', p.name)))) return
+    try {
+      await post(`processes/${p.pid}/kill`, { force })
+      setSelected(null)
       toast(t('ps.signalled'), 'ok')
       setTimeout(load, 500)
     } catch (e) {
@@ -129,7 +136,7 @@ export function ProcessesPage() {
       <div class="proc-list">
         <div class="proc head"><span>PID</span><span>{t('ps.name')}</span><span>CPU</span><span>RAM</span></div>
         {shown.map(p => (
-          <button type="button" class={`proc ${p.own ? '' : 'other'}`} onClick={() => kill(p)}>
+          <button type="button" class={`proc ${p.own ? '' : 'other'}`} onClick={() => { haptic.tap(); setSelected(p) }}>
             <span class="mono">{p.pid}</span>
             <span class="proc-name">{p.name}<small>{p.user}</small></span>
             <span class={p.cpu > 50 ? 'hot' : ''}>{p.cpu.toFixed(1)}</span>
@@ -138,6 +145,17 @@ export function ProcessesPage() {
         ))}
         {shown.length === 0 && <Empty>{t('ps.none')}</Empty>}
       </div>
+      <Sheet open={!!selected} onClose={() => setSelected(null)} title={selected?.name}>
+        {selected && (
+          <div class="sheet-body">
+            <p class="muted small">PID {selected.pid} · {selected.user}</p>
+            <p class="muted small mono break">{selected.command.slice(0, 400)}</p>
+            <Button kind="primary" block onClick={() => watch(selected)}>🔔 {t('ps.watch')}</Button>
+            <Button block onClick={() => kill(selected, false)}>{t('ps.end')}</Button>
+            <Button kind="danger" block onClick={() => kill(selected, true)}>{t('ps.kill')}</Button>
+          </div>
+        )}
+      </Sheet>
     </div>
   )
 }
@@ -146,7 +164,7 @@ interface Ran { cmd: string; out: string; code: number; ms: number }
 // Kept while the panel is open, so leaving the page does not lose it.
 let ran: Ran[] = []
 
-export function ExecPage() {
+export function ExecPage({ nav }: { nav: Nav }) {
   const [cmd, setCmd] = useState('')
   const [history, setHistory] = useState(ran)
   const run = async () => {
@@ -162,12 +180,22 @@ export function ExecPage() {
       if (m) toast(m, 'err')
     }
   }
+  const background = async () => {
+    try {
+      await post('tasks', { kind: 'shell', command: cmd.trim(), notify: true })
+      setCmd('')
+      nav.push('tasks')
+    } catch (e) {
+      toast(errorText(e), 'err')
+    }
+  }
   return (
     <div class="page">
       <div class="inline-form">
         <Field value={cmd} onInput={setCmd} placeholder="ls -la ~" mono onEnter={run} />
         <Button kind="primary" onClick={run}>▶</Button>
       </div>
+      {cmd.trim() && <Button block onClick={background}>⏱ {t('exec.background')}</Button>}
       {history.length === 0 && <p class="muted small">{t('exec.hint')}</p>}
       {history.map(h => (
         <Card title={<button type="button" class="link mono" title={t('exec.again')} onClick={() => { setCmd(h.cmd); window.scrollTo(0, 0) }}>$ {h.cmd}</button>} right={<span class={h.code === 0 ? 'ok-text' : 'err-text'}>{h.code} · {h.ms}ms</span>}>

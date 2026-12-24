@@ -11,7 +11,7 @@
 #   make plugin-repo PLUGIN_REPO=../omaremote-omarchy-plugin
 #                   write the bar widget as a standalone Omarchy plugin repo
 
-VERSION ?= $(shell git describe --tags --dirty 2>/dev/null || echo 0.2.0)
+VERSION ?= $(shell git describe --tags --dirty 2>/dev/null || echo 1.5.0)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X omaremote/internal/version.Version=$(VERSION) -X omaremote/internal/version.Commit=$(COMMIT)
 
@@ -34,6 +34,7 @@ test:
 	go test -race ./...
 	node --test plugin/sar1k.omaremote/tests/
 	test/functions/run.py
+	test/update/run.sh
 
 e2e:
 	test/e2e/run.sh

@@ -110,7 +110,7 @@ func (a *App) keepClaude(ctx context.Context, cfg config.ClaudeConfig, done chan
 			if resume != "" {
 				// The conversation is gone (or broken): begin a new one.
 				a.log.Warn("claude could not go on with its conversation", "session", resume)
-				saveConversation("", "")
+				saveConversation("", dir)
 				a.claude.set("", "")
 				continue
 			}

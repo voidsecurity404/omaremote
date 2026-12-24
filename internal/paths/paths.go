@@ -87,3 +87,27 @@ func EnsureDir(dir string) error {
 	}
 	return os.Chmod(dir, 0o700)
 }
+
+// WriteFile replaces a 0600 file as a whole: after a crash or a power cut it
+// holds either the old content or the new.
+func WriteFile(path string, b []byte) error {
+	if err := EnsureDir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	return err
+}

@@ -1,4 +1,5 @@
 import { useEffect, useReducer } from 'preact/hooks'
+import { t } from './i18n'
 
 export interface Store<T> {
   get(): T
@@ -61,6 +62,18 @@ export function toast(text: string, kind: Toast['kind'] = 'info') {
   const id = ++toastId
   toasts.update(list => [...list.slice(-2), { id, text, kind }])
   setTimeout(() => toasts.update(list => list.filter(t => t.id !== id)), kind === 'err' ? 5000 : 2600)
+}
+
+/** Whether the computer answers. */
+export const netStore = store(true)
+
+export async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast(t('clip.copied'), 'ok')
+  } catch {
+    toast(t('term.copy_failed'), 'err')
+  }
 }
 
 /** Polls fn every ms while the page is visible; returns a stop function. */

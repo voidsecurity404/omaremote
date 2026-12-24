@@ -30,6 +30,7 @@ import (
 	"omaremote/internal/screen"
 	"omaremote/internal/shellexec"
 	"omaremote/internal/sysinfo"
+	"omaremote/internal/tasks"
 	"omaremote/internal/terminal"
 	"omaremote/internal/tg"
 	"omaremote/internal/tunnel"
@@ -74,7 +75,12 @@ type App struct {
 	debounce   *time.Timer
 	ctx        context.Context
 
-	claude claudeKeeper
+	upd        core.UpdateState
+	updChecked time.Time
+
+	claude  claudeKeeper
+	tasks   *tasks.Manager
+	history *sysinfo.History
 }
 
 // New opens the stores. Run starts everything.
@@ -103,6 +109,8 @@ func New(log *slog.Logger) (*App, error) {
 		secAlerts: map[string]time.Time{},
 		encrypted: power.DiskEncrypted(),
 	}
+	a.tasks = tasks.New(filepath.Join(paths.StateDir(), "tasks.json"), a.taskEnv(), log.With("part", "tasks"))
+	a.history = sysinfo.NewHistory(filepath.Join(paths.StateDir(), "history.json"))
 	a.tun = tunnel.New(log.With("part", "tunnel"), a.onTunnel)
 	a.terms.OnChange = a.Changed
 	a.pwr.OnChange = func(*power.Pending) { a.Changed() }
@@ -122,6 +130,16 @@ func (a *App) Run(ctx context.Context) error {
 
 	go alerts.New(a, a.log.With("part", "alerts")).Run(ctx)
 	go a.forwardAudit(ctx)
+	a.watchdog(ctx)
+	saved := make(chan struct{})
+	go func() { a.history.Run(ctx); close(saved) }()
+	go a.tasks.Loop(ctx)
+	a.reportRestored()
+	for _, r := range a.tasks.TakeLost() {
+		if r.Notify {
+			a.tell(a.taskNotice(r), "tasks")
+		}
+	}
 
 	cfg := a.store.Get()
 	if cfg.Autostart && a.configured() {
@@ -134,8 +152,10 @@ func (a *App) Run(ctx context.Context) error {
 	a.log.Info("shutting down")
 	a.life.Lock()
 	defer a.life.Unlock()
+	a.tasks.Close()
 	a.stopRemote()
 	a.terms.Close()
+	<-saved
 	a.auditLog.Close()
 	return nil
 }
@@ -217,6 +237,7 @@ func (a *App) stopRemote() {
 	a.stopClaude()
 	a.terms.KillAll()
 	a.jobs.StopAll()
+	a.tasks.StopAll()
 }
 
 func (a *App) startBot() {
@@ -326,6 +347,7 @@ func (a *App) Audit() *audit.Log            { return a.auditLog }
 func (a *App) Power() *power.Controller     { return a.pwr }
 func (a *App) Terminals() *terminal.Manager { return a.terms }
 func (a *App) Jobs() *shellexec.Runner      { return a.jobs }
+func (a *App) History() *sysinfo.History    { return a.history }
 func (a *App) Sys() *sysinfo.Sampler        { return a.sys }
 func (a *App) Recorder() *screen.Recorder   { return a.rec }
 func (a *App) Sessions() *auth.Sessions     { return a.sessions }
@@ -468,7 +490,7 @@ func (a *App) Status() core.Status {
 	st.Sessions = a.sessions.Count()
 	st.Terminals = a.terms.Running()
 	st.Viewers = a.terms.Viewers()
-	st.Jobs = a.jobs.Count()
+	st.Jobs = a.jobs.Count() + a.tasks.Count()
 	st.Active = st.Enabled && (st.Viewers > 0 || st.LiveScreens > 0 || st.Jobs > 0)
 	st.PendingPower = a.pwr.Pending()
 	st.PinSet = sec.PinHash != ""
@@ -561,6 +583,7 @@ func (a *App) HandleControl(ctx context.Context, cmd string, raw json.RawMessage
 		n := a.sessions.RevokeAll()
 		k := a.terms.KillAll()
 		a.jobs.StopAll()
+		a.tasks.StopAll()
 		a.auditLog.Add(audit.Entry{Source: audit.SourcePanel, Action: "sessions.revoke_all", Detail: fmt.Sprintf("%d sessions, %d terminals", n, k), OK: true})
 		a.FactorsChanged()
 		return map[string]int{"sessions": n, "terminals": k}, nil
@@ -623,6 +646,10 @@ func (a *App) HandleControl(ctx context.Context, cmd string, raw json.RawMessage
 		return a.Status(), err
 	case "claude_event":
 		return nil, a.claudeEvent(raw)
+	case "health":
+		return a.Health(ctx), nil
+	case "update_result":
+		return nil, a.updateResult(raw)
 	case "power_cancel":
 		return map[string]bool{"cancelled": a.pwr.Cancel()}, nil
 	}

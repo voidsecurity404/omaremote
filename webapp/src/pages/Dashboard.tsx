@@ -5,7 +5,8 @@ import { bytes, clock, duration, rate } from '../format'
 import { t } from '../i18n'
 import { meStore, poll, toast, useStore } from '../state'
 import { confirmDialog, haptic } from '../telegram'
-import type { SystemInfo } from '../types'
+import { MacroTiles } from './Macros'
+import type { SystemInfo, TaskList } from '../types'
 import type { Nav } from '../app'
 
 export function Dashboard({ nav }: { nav: Nav }) {
@@ -13,6 +14,11 @@ export function Dashboard({ nav }: { nav: Nav }) {
   const [info, setInfo] = useState<SystemInfo | null>(null)
   const [error, setError] = useState('')
   const [shot, setShot] = useState<string | null>(null)
+
+  const [running, setRunning] = useState<string[]>([])
+  useEffect(() => poll(() => {
+    get<TaskList>('tasks').then(d => setRunning(d.runs.filter(r => r.state === 'running').map(r => r.name))).catch(() => {})
+  }, 6000), [])
 
   const load = async () => {
     try {
@@ -69,6 +75,13 @@ export function Dashboard({ nav }: { nav: Nav }) {
           <span class="chev">›</span>
         </button>
       )}
+      {running.length > 0 && (
+        <button type="button" class="banner info" onClick={() => nav.push('tasks')}>
+          <span>⏳</span>
+          <span>{t('dash.running', running.join(', '))}</span>
+          <span class="chev">›</span>
+        </button>
+      )}
       {info?.pending_power && (
         <div class="banner info">
           <span>⏰</span>
@@ -96,6 +109,9 @@ export function Dashboard({ nav }: { nav: Nav }) {
             <Tile icon="🔒" label={t('tile.lock')} onClick={lock} />
             <Tile icon="⚡" label={t('tile.power')} onClick={() => nav.push('power')} />
             <Tile icon="📺" label={t('tile.live')} onClick={() => nav.tab('screen')} />
+            <Tile icon="🤖" label={t('tab.claude')} onClick={() => nav.tab('claude')} />
+            <Tile icon="⏱" label={t('page.tasks')} onClick={() => nav.push('tasks')} />
+            <Tile icon="🩺" label={t('page.health')} onClick={() => nav.push('health')} />
           </div>
 
           {shot && (
@@ -104,7 +120,9 @@ export function Dashboard({ nav }: { nav: Nav }) {
             </Card>
           )}
 
-          <Card title={t('dash.system')}>
+          <MacroTiles onAll={() => nav.push('macros')} />
+
+          <Card title={t('dash.system')} right={<Button small kind="ghost" onClick={() => nav.push('history')}>📈 {t('page.history')}</Button>}>
             <Meter label={`CPU${cpuTemp ? ` · ${Math.round(cpuTemp.celsius)}°C` : ''}`} value={info.cpu.percent} detail={`${info.cpu.cores} × ${info.cpu.freq_mhz ? (info.cpu.freq_mhz / 1000).toFixed(1) + ' GHz' : ''} ${info.cpu.model}`} warn={70} danger={90} />
             <Meter label="RAM" value={info.memory.percent} detail={`${bytes(info.memory.used)} / ${bytes(info.memory.total)}${info.memory.swap_used ? ` · swap ${bytes(info.memory.swap_used)}` : ''}`} warn={75} danger={90} />
             {rootDisk && <Meter label={`${t('dash.disk')} ${rootDisk.mount}`} value={rootDisk.percent} detail={`${bytes(rootDisk.used)} / ${bytes(rootDisk.total)} · ${t('dash.free')} ${bytes(rootDisk.free)}`} warn={85} danger={95} />}

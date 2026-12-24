@@ -12,6 +12,35 @@ function slug(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'macro-' + Date.now().toString(36)
 }
 
+/** The first macros as one-tap buttons for the home page. */
+export function MacroTiles({ onAll }: { onAll: () => void }) {
+  const [list, setList] = useState<Macro[]>([])
+  const [result, setResult] = useState<{ name: string; r: ExecResult } | null>(null)
+  useEffect(() => { get<Macro[]>('macros').then(l => setList(l ?? [])).catch(() => {}) }, [])
+  if (!list.length) return null
+  return (
+    <Card title={t('page.macros')} right={<Button small kind="ghost" onClick={onAll}>{t('macros.all')} ›</Button>}>
+      <div class="chips">
+        {list.slice(0, 6).map(m => <Button small onClick={async () => {
+          if (m.confirm && !(await confirmDialog(t('macros.run_q', m.name)))) return
+          try {
+            const r = await post<ExecResult>(`macros/${m.id}/run`)
+            setResult({ name: m.name, r })
+          } catch (e) {
+            toast(errorText(e), 'err')
+          }
+        }}>{m.icon || '⚙️'} {m.name}</Button>)}
+      </div>
+      <Sheet open={!!result} onClose={() => setResult(null)} title={result?.name}>
+        <div class="sheet-body">
+          <span class={result?.r.exit_code === 0 ? 'ok-text' : 'err-text'}>exit {result?.r.exit_code}</span>
+          <pre class="output">{result?.r.output || t('exec.no_output')}</pre>
+        </div>
+      </Sheet>
+    </Card>
+  )
+}
+
 export function MacrosPage() {
   const [list, setList] = useState<Macro[] | null>(null)
   const [edit, setEdit] = useState<Macro | null>(null)

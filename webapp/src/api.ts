@@ -1,6 +1,6 @@
 import { initData } from './telegram'
 import { t } from './i18n'
-import { meStore, type Me } from './state'
+import { meStore, netStore, type Me } from './state'
 
 /** Directory the app is served from (ends with "/"), e.g. /<secret>/ */
 export const base = location.pathname.replace(/[^/]*$/, '')
@@ -53,6 +53,51 @@ export function authenticate(): Promise<Me> {
     }
   })()
   return authing
+}
+
+const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+/** fetch that notices when the computer cannot be reached (and when it can again). */
+async function reach(url: string, init: RequestInit): Promise<Response> {
+  // Reading twice does no harm, so one lost packet is not worth an error.
+  for (let again = init.method === 'GET'; ; again = false) {
+    try {
+      const res = await fetch(url, init)
+      // 502 and above come from Cloudflare when the tunnel's other end is gone.
+      const down = res.status >= 502 && !res.headers.get('Content-Type')?.includes('json')
+      if (down && again) {
+        await pause(700)
+        continue
+      }
+      if (netStore.get() === down) setDown(down)
+      return res
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw e
+      if (again) {
+        await pause(700)
+        continue
+      }
+      if (netStore.get()) setDown(true)
+      throw e
+    }
+  }
+}
+
+let probing = false
+function setDown(down: boolean) {
+  netStore.set(!down)
+  if (!down || probing) return
+  probing = true
+  void (async () => {
+    while (!netStore.get()) {
+      await pause(3000)
+      if (document.visibilityState !== 'visible') continue
+      try {
+        if ((await fetch(base + 'healthz', { cache: 'no-store' })).ok) netStore.set(true)
+      } catch { /* still away */ }
+    }
+    probing = false
+  })()
 }
 
 type Elevator = () => Promise<boolean>
@@ -108,7 +153,7 @@ export async function request<T = unknown>(method: string, path: string, opts: O
     headers['Content-Type'] = 'application/json'
     body = JSON.stringify(opts.body)
   }
-  const res = await fetch(base + 'api/' + path, { method, headers, body, signal: opts.signal })
+  const res = await reach(base + 'api/' + path, { method, headers, body, signal: opts.signal })
   if (res.ok) {
     if (opts.raw) return res as unknown as T
     const text = await res.text()

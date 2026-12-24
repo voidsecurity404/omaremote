@@ -80,7 +80,7 @@ json.dump({"bot_token": TOKEN, "path_secret": SECRET}, open(OUT + "/omr/config/s
 for f in ("config", "secrets"): os.chmod(f"{OUT}/omr/config/{f}.json", 0o600)
 
 env = {"PATH": BIN + ":/usr/bin:/bin", "HOME": HOME, "XDG_RUNTIME_DIR": RUN, "HYPRLAND_INSTANCE_SIGNATURE": "fake", "LANG": "C.UTF-8",
-       "OMAREMOTE_HOME": OUT + "/omr", "DBUS_SYSTEM_BUS_ADDRESS": "unix:path=/nonexistent", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent", "USER": os.environ.get("USER", "")}
+       "OMAREMOTE_HOME": OUT + "/omr", "OMAREMOTE_RELEASES": "http://127.0.0.1:1", "DBUS_SYSTEM_BUS_ADDRESS": "unix:path=/nonexistent", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent", "USER": os.environ.get("USER", "")}
 procs = [subprocess.Popen([OUT + "/faketg", "-addr", f"127.0.0.1:{TG}", "-token", TOKEN], stderr=open(OUT + "/faketg.log", "w")),
          subprocess.Popen([OUT + "/omaremote", "daemon"], env=env, stderr=open(OUT + "/daemon.log", "w"), stdin=subprocess.DEVNULL)]
 base = f"http://127.0.0.1:{WEB}/{SECRET}"
@@ -249,6 +249,40 @@ def main():
     r = act("new terminal", "POST", "terminals", {"cols": 80, "rows": 24}); act("close it", "DELETE", "terminals/" + r["id"])
     st = api("GET", "settings")[1]; st["chat_controls"] = st["chat_shell"] = True; act("save settings", "PUT", "settings", st)
 
+    print("Tasks, plans, history, health")
+    def until(f, wait=6):
+        end = time.time() + wait
+        while time.time() < end:
+            if f(): return True
+            time.sleep(0.1)
+        return False
+    def told(text, m):
+        with urllib.request.urlopen(f"http://127.0.0.1:{TG}/_test/calls?since={m}") as r: return any(c["method"] == "sendMessage" and text in str(c["params"].get("text")) for c in json.load(r) or [])
+    t = act("start a task", "POST", "tasks", {"kind": "shell", "command": "echo one; sleep 1; echo two", "notify": True})
+    time.sleep(0.4); check("its output so far", "one" in api("GET", "tasks/" + t["id"])[1]["output"])
+    check("it ends", until(lambda: api("GET", "tasks/" + t["id"])[1]["state"] == "done"))
+    check("the chat is told, with the output", until(lambda: told("two", 0), 50))
+    t = act("another", "POST", "tasks", {"kind": "shell", "command": "sleep 50"})
+    act("stop it", "POST", f"tasks/{t['id']}/stop"); act("stop it twice", "POST", f"tasks/{t['id']}/stop", code=404)
+    act("unknown kind", "POST", "tasks", {"kind": "x", "command": "y"}, code=400)
+    pl = act("save a plan", "PUT", "plans", {"kind": "shell", "command": "echo planned", "time": "03:00", "days": [1, 5], "enabled": True, "name": "night"})
+    act("a plan without a time", "PUT", "plans", {"kind": "shell", "command": "true", "time": ""}, code=400)
+    act("run it now", "POST", f"plans/{pl['id']}/run")
+    check("it ran", until(lambda: any(r.get("plan") == pl["id"] and r["state"] == "done" for r in api("GET", "tasks")[1]["runs"])))
+    act("switch it off", "PUT", "plans", {**pl, "enabled": False}); act("delete it", "DELETE", "plans/" + pl["id"]); act("delete it twice", "DELETE", "plans/" + pl["id"], code=404)
+    pr = subprocess.Popen(["sleep", "30"]); act("watch a process", "POST", f"processes/{pr.pid}/watch"); pr.kill(); pr.wait()
+    check("told when it ended", until(lambda: told("sleep</b> has ended", 0)))
+    act("watch nothing", "POST", "processes/999999999/watch", code=400)
+    act("clear the list", "DELETE", "tasks"); check("it is empty", api("GET", "tasks")[1]["runs"] == [])
+    r = act("history", "GET", "history?hours=24"); check("...is a list", isinstance(r, list), r)
+    r = act("health", "GET", "health"); check("...names the bot as working", any(c["id"] == "bot" and c["level"] == "ok" for c in r), r)
+    check("...without the secret address", SECRET not in json.dumps(r))
+    act("versions", "GET", "update"); act("no self-update here", "POST", "update", {}, code=400)
+    act("Claude folders", "GET", "claude/dirs"); act("a folder that is not there", "POST", "claude/dir", {"dir": "/nope"}, code=400); act("move Claude", "POST", "claude/dir", {"dir": HOME})
+    act("ready messages", "GET", "claude/prompts"); act("save them", "PUT", "claude/prompts", ["Go on"]); check("...saved", api("GET", "claude/prompts")[1] == ["Go on"])
+    act("an empty one", "PUT", "claude/prompts", [" "], code=400)
+    os.makedirs(HOME + "/deep/er", exist_ok=True); open(HOME + "/deep/er/Find Me.txt", "w").close()
+    r = act("search files", "GET", "files/search?path=~&q=me%20find"); check("...finds it", [e["name"] for e in r["entries"]] == ["Find Me.txt"] and r["complete"], r)
     act("restart Claude", "POST", "claude/restart", {"fresh": True}); act("Claude's last answer", "GET", "claude/answer")
 
     print("Chat")
@@ -281,7 +315,7 @@ def main():
     cli = lambda *a: json.loads(subprocess.run([OUT + "/omaremote", *a, "--json"], env=env, capture_output=True, text=True).stdout)
     st = cli("status")["data"]; check("...remote and autostart are off", not st["enabled"] and not st["autostart"], st)
     print("Command line")
-    for a in (["enable"], ["status"], ["test"], ["audit", "-n", "3"], ["config"], ["reload"], ["set", "language", "en"], ["restart-tunnel"], ["biometric", "reset"], ["revoke"], ["cancel"], ["set-admin", str(ADMIN)], ["disable"], ["toggle"], ["pin", "clear"], ["panic"]):
+    for a in (["enable"], ["status"], ["test"], ["audit", "-n", "3"], ["config"], ["doctor"], ["reload"], ["set", "language", "en"], ["restart-tunnel"], ["biometric", "reset"], ["revoke"], ["cancel"], ["set-admin", str(ADMIN)], ["disable"], ["toggle"], ["pin", "clear"], ["panic"]):
         r = cli(*a); check(" ".join(a), r["ok"], r)
     check("no crash in the daemon log", not any(w in open(OUT + "/daemon.log").read() for w in ("panic\" panic", "handler panic", "goroutine ")))
     t0 = time.time(); procs[1].terminate(); check("the daemon stops cleanly", procs[1].wait(10) == 0 and time.time() - t0 < 5)

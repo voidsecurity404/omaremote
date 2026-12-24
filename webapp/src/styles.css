@@ -385,3 +385,33 @@ pre.output { margin: 0; padding: 10px 12px; border-radius: 10px; background: var
 .lock-overlay { position: fixed; inset: 0; z-index: 90; background: var(--bg); overflow-y: auto; animation: lock-in .18s ease-out; }
 @keyframes lock-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .lock-overlay { animation: none; } }
+
+/* ---------- tasks, history, health ---------- */
+.offline { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px; font-size: 13px; background: color-mix(in srgb, var(--warn) 22%, var(--bg)); position: sticky; top: calc(48px + var(--safe-top)); z-index: 19; }
+.dot.bad { background: var(--danger); }
+.plan { display: flex; align-items: center; padding-right: 14px; }
+.plan .row { flex: 1; min-width: 0; }
+.plan + .plan { border-top: 1px solid var(--line); }
+.chips.days .btn { flex: 1; min-width: 40px; padding-left: 4px; padding-right: 4px; }
+.task-output { max-height: 46vh; overflow: auto; }
+.fix { display: block; color: var(--text); margin-top: 2px; }
+.dir-list { max-height: 50vh; overflow-y: auto; margin: 0 -14px; }
+button.claude-dir { border: 0; background: none; text-align: left; }
+.prompt { display: flex; align-items: center; gap: 6px; background: var(--soft); border-radius: 11px; }
+.prompt > button:first-child { flex: 1; min-width: 0; min-height: 42px; border: 0; background: none; text-align: left; padding: 9px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.composer .sheet button { width: auto; height: auto; font-size: inherit; font-weight: inherit; color: inherit; }
+.composer .sheet button:not(.btn) { background: none; }
+.chart { position: relative; height: 110px; touch-action: pan-y; }
+.chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.chart-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.chart-area { fill: var(--accent); opacity: 0.1; }
+.chart-grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.chart-max { position: absolute; top: 2px; right: 0; font-size: 11px; color: var(--hint); }
+.chart-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--hint); margin-top: 6px; }
+.chart-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--hint); pointer-events: none; }
+.chart-dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--accent); border: 2px solid var(--card); pointer-events: none; }
+.chart-now { font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart-now small { color: var(--hint); font-weight: 400; }
+.chart-table summary { padding: 10px 4px; color: var(--hint); }
+.chart-table table { width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; border-collapse: collapse; }
+.chart-table th, .chart-table td { text-align: right; padding: 4px; border-top: 1px solid var(--line); }

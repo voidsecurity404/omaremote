@@ -46,6 +46,7 @@ Usage:
   omaremote audit [-n 20] [--json] recent activity
   omaremote reload                 re-read config.json after editing it
   omaremote restart-tunnel         get a fresh tunnel
+  omaremote doctor                 check what remote control depends on
   omaremote version
 
 Add --json to any client command for machine-readable output.
@@ -78,6 +79,8 @@ func main() {
 		return
 	case "watch":
 		os.Exit(runWatch())
+	case "apply-update": // run by the daemon, see internal/update
+		os.Exit(runApplyUpdate(params))
 	case "claude-event": // run by Claude Code's hooks, see internal/daemon
 		runClaudeEvent()
 		return
@@ -195,6 +198,8 @@ func runClient(cmd string, params []string) (any, error) {
 		return call("restart_tunnel", nil, 30*time.Second)
 	case "cancel":
 		return call("power_cancel", nil, short)
+	case "doctor":
+		return call("health", nil, 30*time.Second)
 	case "revoke":
 		return call("revoke_sessions", nil, short)
 	case "test":
@@ -273,6 +278,14 @@ func printHuman(cmd string, data any) {
 					mark = "ERR"
 				}
 				fmt.Printf("%s  %s  %-7s %-22s %s\n", e.Time.Local().Format("2006-01-02 15:04:05"), mark, e.Source, e.Action, e.Detail)
+			}
+			return
+		}
+	case "doctor":
+		var cs []core.Check
+		if json.Unmarshal(b, &cs) == nil {
+			for _, c := range cs {
+				fmt.Printf("%-5s %-10s %s\n", c.Level, c.ID, c.Detail)
 			}
 			return
 		}

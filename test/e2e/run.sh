@@ -94,6 +94,13 @@ cat > "$OMAREMOTE_HOME/config/secrets.json" <<EOF
 {"bot_token": "$TOKEN", "path_secret": "$SECRET"}
 EOF
 chmod 600 "$OMAREMOTE_HOME/config/"*.json
+# An hour and a half of history, with a gap where the computer slept.
+mkdir -p "$OMAREMOTE_HOME/state"
+python3 - "$OMAREMOTE_HOME/state/history.json" <<'PY'
+import json, math, sys, time
+now = int(time.time())
+json.dump([{"t": now - 60 * i, "cpu": 35 + 30 * math.sin(i / 6), "mem": 40 + i / 5, "temp": 55 + 10 * math.sin(i / 9), "rx": 2e6 * (1 + math.sin(i / 4)), "tx": 2e5 * (1 + math.cos(i / 5))} for i in range(90, 0, -1) if not 25 < i < 35], open(sys.argv[1], "w"))
+PY
 
 "$OUT/faketg" -addr "127.0.0.1:$TGPORT" -token "$TOKEN" >"$OUT/faketg.log" 2>&1 &
 pids+=($!)

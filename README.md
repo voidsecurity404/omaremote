@@ -17,8 +17,12 @@ The program speaks **Russian and English**; you pick the language.
 | Screenshot (whole screen, window or monitor), original PNG | ✅ | ✅ |
 | Live screen (choose FPS and quality) | ✅ | — |
 | Terminal: full PTY, several tabs, reconnects, special keys | ✅ | shell mode |
-| Claude: a Claude Code session that starts with the computer, keeps running and goes on with its conversation after a restart; attach photos and files, copy its answers | ✅ | — |
-| Files: browse, view pictures and text, download (folders as zip), upload, rename, move to trash | ✅ | ✅ |
+| Claude: a Claude Code session that starts with the computer, keeps running and goes on with its conversation after a restart; switch between project folders, ready messages, attach photos and files, copy its answers | ✅ | — |
+| Tasks: run commands in the background or on a schedule, hand Claude work for the night, be told when a process ends | ✅ | — |
+| History of CPU, memory, temperature, network and battery over the last 24 hours | ✅ | — |
+| Health check of everything remote access depends on (also `omaremote doctor`) | ✅ | — |
+| Update to a new release from the phone; one that does not come up is rolled back | ✅ | — |
+| Files: search, browse, view pictures and text, download (folders as zip), upload, rename, move to trash | ✅ | ✅ |
 | Shut down / reboot / sleep / lock / log out, with a timer | ✅ | ✅ |
 | Processes by CPU or memory, end a process | ✅ | ✅ |
 | System: CPU, memory, disk, temperature, battery, network | ✅ | ✅ |
@@ -50,7 +54,7 @@ Paste this into a terminal (bash, zsh or fish). It stops at the first failure: t
 
 ```bash
 bash -euo pipefail -c '
-ver=v0.2.0
+ver=v1.5.0
 file=omaremote-$ver-linux-$(uname -m).tar.gz
 base=https://github.com/voidsecurity404/omaremote/releases/download/$ver
 tmp=$(mktemp -d)

@@ -9,17 +9,20 @@ import { ClaudePage } from './pages/Claude'
 import { Dashboard } from './pages/Dashboard'
 import { MediaPage, OmarchyPage, WindowsPage } from './pages/Desktop'
 import { FilesPage } from './pages/Files'
+import { HealthPage } from './pages/Health'
+import { HistoryPage } from './pages/History'
 import { MacrosPage } from './pages/Macros'
 import { ScreenPage } from './pages/Screen'
 import { SecurityPage } from './pages/Security'
 import { AboutRows, LogPage, SettingsPage } from './pages/Settings'
 import { ExecPage, NotifyPage, PowerPage, ProcessesPage } from './pages/System'
+import { TasksPage } from './pages/Tasks'
 import { TerminalPage } from './pages/Terminal'
-import { meStore, useStore } from './state'
+import { meStore, netStore, useStore } from './state'
 import { haptic, setBack } from './telegram'
 
 export type Tab = 'home' | 'screen' | 'terminal' | 'claude' | 'files' | 'more'
-export type SubPage = 'power' | 'processes' | 'exec' | 'media' | 'windows' | 'omarchy' | 'macros' | 'notify' | 'log' | 'security' | 'settings'
+export type SubPage = 'tasks' | 'history' | 'health' | 'power' | 'processes' | 'exec' | 'media' | 'windows' | 'omarchy' | 'macros' | 'notify' | 'log' | 'security' | 'settings'
 
 export interface Nav {
   tab(t: Tab): void
@@ -28,6 +31,9 @@ export interface Nav {
 }
 
 const SUB: Record<SubPage, { icon: string; component: ComponentType<{ nav: Nav }> }> = {
+  tasks: { icon: '⏱', component: TasksPage },
+  history: { icon: '📈', component: HistoryPage },
+  health: { icon: '🩺', component: HealthPage },
   power: { icon: '⚡', component: PowerPage },
   processes: { icon: '📊', component: ProcessesPage },
   exec: { icon: '⌨️', component: ExecPage },
@@ -52,9 +58,9 @@ const TABS: { id: Tab; icon: string }[] = [
 
 function More({ nav }: { nav: Nav }) {
   const groups: SubPage[][] = [
-    ['power', 'processes', 'exec', 'macros'],
+    ['tasks', 'power', 'exec', 'macros', 'processes', 'history'],
     ['media', 'windows', 'omarchy', 'notify'],
-    ['security', 'log', 'settings'],
+    ['health', 'security', 'log', 'settings'],
   ]
   return (
     <div class="page">
@@ -70,15 +76,16 @@ function More({ nav }: { nav: Nav }) {
 
 /** The tab a chat message's button asks for (?tab=…), or the last one. */
 function firstTab(): Tab {
-  const want = new URLSearchParams(location.search).get('tab') ?? sessionStorage.getItem('omaremote.tab')
-  return TABS.find(x => x.id === want)?.id ?? 'home'
+  return TABS.find(x => x.id === asked)?.id ?? TABS.find(x => x.id === sessionStorage.getItem('omaremote.tab'))?.id ?? 'home'
 }
+const asked = new URLSearchParams(location.search).get('tab') ?? ''
 
 export function App() {
   useLang()
   const me = useStore(meStore)
+  const online = useStore(netStore)
   const [tab, setTab] = useState<Tab>(firstTab)
-  const [stack, setStack] = useState<SubPage[]>([])
+  const [stack, setStack] = useState<SubPage[]>(asked in SUB ? [asked as SubPage] : [])
   const [authError, setAuthError] = useState<ApiError | Error | null>(null)
   // The panel is only built after the first unlock; a later lock (a new
   // session after a restart) covers it so open pages keep their state.
@@ -158,13 +165,14 @@ export function App() {
         {top ? (
           <button type="button" class="back" onClick={nav.back}>‹ {t('back')}</button>
         ) : (
-          <span class="brand"><span class="dot ok" /> Omaremote</span>
+          <span class="brand"><span class={`dot ${online ? 'ok' : 'bad'}`} /> Omaremote</span>
         )}
         <span class="topbar-title">{top ? `${SUB[top].icon} ${t('page.' + top)}` : t('tab.' + tab)}</span>
         <span class={`lock-state ${me.elevated ? 'open' : ''}`} title={me.elevated ? t('sec.unlocked') : t('sec.locked')}>
           {me.second_factor ? (me.elevated ? '🔓' : '🔒') : ''}
         </span>
       </header>
+      {!online && <div class="offline" role="status"><span class="spinner" /> {t('net.down')}</div>}
       <main class="content">
         {Sub && <Sub nav={nav} />}
         <div hidden={!!Sub || tab !== 'home'}>{mounted.has('home') && tab === 'home' && !Sub && <Dashboard nav={nav} />}</div>

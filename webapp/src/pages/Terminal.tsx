@@ -3,10 +3,10 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { ApiError, del, elevate, errorText, get, openSocket, post, syncSession, uploadFile } from '../api'
+import { ApiError, del, elevate, errorText, get, openSocket, post, put, syncSession, uploadFile } from '../api'
 import { Button, Empty, Sheet, Spinner } from '../components/ui'
 import { t } from '../i18n'
-import { toast } from '../state'
+import { toast, copyText } from '../state'
 import { confirmDialog, haptic, toggleFullscreen } from '../telegram'
 import type { TermInfo } from '../types'
 
@@ -172,15 +172,6 @@ function termText(x: XTerm): string {
     else lines.push(l.translateToString(true))
   }
   return lines.join('\n').trim()
-}
-
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    toast(t('clip.copied'), 'ok')
-  } catch {
-    toast(t('term.copy_failed'), 'err')
-  }
 }
 
 export function TerminalPage() {
@@ -555,6 +546,22 @@ function Composer({ onSend }: { onSend: (text: string) => boolean }) {
   const [busy, setBusy] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
+  const [prompts, setPrompts] = useState<string[] | null>(null)
+  const openPrompts = async () => {
+    try {
+      setPrompts(await get<string[] | null>('claude/prompts') ?? [1, 2, 3, 4].map(n => t(`claude.prompt${n}`)))
+    } catch (e) {
+      toast(errorText(e), 'err')
+    }
+  }
+  const savePrompts = async (list: string[]) => {
+    try {
+      await put('claude/prompts', list)
+      setPrompts(list)
+    } catch (e) {
+      toast(errorText(e), 'err')
+    }
+  }
   useEffect(() => {
     if (text) localStorage.setItem(DRAFT_KEY, text)
     else localStorage.removeItem(DRAFT_KEY)
@@ -587,6 +594,19 @@ function Composer({ onSend }: { onSend: (text: string) => boolean }) {
     <div class="composer">
       <input ref={picker} type="file" multiple hidden onChange={e => attach((e.target as HTMLInputElement).files)} />
       <button type="button" class="attach" disabled={busy} onClick={() => picker.current?.click()} aria-label={t('claude.attach')} title={t('claude.attach')}>{busy ? <span class="spinner" /> : '📎'}</button>
+      <button type="button" class="attach" onClick={openPrompts} aria-label={t('claude.prompts')} title={t('claude.prompts')}>⚡</button>
+      <Sheet open={!!prompts} onClose={() => setPrompts(null)} title={`⚡ ${t('claude.prompts')}`}>
+        <div class="sheet-body">
+          {prompts?.map((p, i) => (
+            <div class="prompt">
+              <button type="button" onClick={() => { haptic.tap(); setText(v => (v.trim() ? `${v.trimEnd()}\n${p}` : p)); setPrompts(null) }}>{p}</button>
+              <button type="button" class="icon-btn" aria-label={t('delete')} onClick={() => savePrompts(prompts.filter((_, j) => j !== i))}>🗑</button>
+            </div>
+          ))}
+          <Button block disabled={!text.trim() || !!prompts?.includes(text.trim())} onClick={() => savePrompts([...(prompts ?? []), text.trim()])}>＋ {t('claude.prompt_save')}</Button>
+          <p class="muted small">{t('claude.prompt_hint')}</p>
+        </div>
+      </Sheet>
       <textarea ref={box} rows={1} value={text} placeholder={t('claude.placeholder')} onInput={e => setText((e.target as HTMLTextAreaElement).value)} />
       <button type="button" class="send" disabled={busy || !text.trim()} onPointerDown={e => e.preventDefault()} onClick={submit} aria-label={t('claude.send')} title={t('claude.send')}>➤</button>
     </div>

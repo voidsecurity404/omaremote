@@ -44,6 +44,8 @@ type Config struct {
 	Privacy     PrivacyConfig  `json:"privacy"`
 	Claude      ClaudeConfig   `json:"claude"`
 	Macros      []Macro        `json:"macros"`
+	// Prompts are ready-made messages for Claude; null means the built-in ones.
+	Prompts []string `json:"claude_prompts,omitempty"`
 }
 
 // TunnelConfig decides how the WebApp is reached from the internet.
@@ -268,6 +270,14 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("%w: tunnel.public_url must start with https://", errInvalid)
 		}
 	}
+	if len(c.Prompts) > 50 {
+		return fmt.Errorf("%w: too many prompts", errInvalid)
+	}
+	for _, p := range c.Prompts {
+		if strings.TrimSpace(p) == "" || len(p) > 4096 {
+			return fmt.Errorf("%w: a prompt is empty or too long", errInvalid)
+		}
+	}
 	seen := map[string]bool{}
 	for _, m := range c.Macros {
 		if !macroIDRe.MatchString(m.ID) {
@@ -304,6 +314,8 @@ type Store struct {
 	dir     string
 	cfg     Config
 	secrets Secrets
+	// Restored names the files that were damaged and read from their copy.
+	Restored []string
 }
 
 // Open loads (or initialises) the files in dir.
@@ -312,26 +324,29 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{dir: dir}
-	if err := readConfig(filepath.Join(dir, "config.json"), &s.cfg); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("config.json: %w", err)
-	}
-	if err := readJSON(filepath.Join(dir, "secrets.json"), &s.secrets); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("secrets.json: %w", err)
+	for _, f := range []struct {
+		name string
+		read func(string) error
+	}{
+		{"config.json", func(p string) error { return readConfig(p, &s.cfg) }},
+		{"secrets.json", func(p string) error { s.secrets = Secrets{}; return readJSON(p, &s.secrets) }},
+	} {
+		restored, err := recovered(filepath.Join(dir, f.name), f.read)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%s: %w", f.name, err)
+		}
+		if restored {
+			s.Restored = append(s.Restored, f.name)
+		}
 	}
 	s.cfg.Normalize()
-	changedSecrets := false
 	if s.secrets.PathSecret == "" {
 		s.secrets.PathSecret = RandomHex(16)
-		changedSecrets = true
 	}
 	if err := s.writeConfig(); err != nil {
 		return nil, err
 	}
-	if changedSecrets {
-		if err := s.writeSecrets(); err != nil {
-			return nil, err
-		}
-	} else if err := tighten(filepath.Join(dir, "secrets.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := s.writeSecrets(); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -452,46 +467,35 @@ func readJSON(path string, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-// writeJSON replaces path atomically with 0600 permissions.
+// writeJSON replaces path as a whole, and then its copy: a file damaged by a
+// power cut or a slip of the editor must not lock the owner out.
 func writeJSON(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
 	b = append(b, '\n')
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
+	if err := paths.WriteFile(path, b); err != nil {
 		return err
 	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	return paths.WriteFile(path+".bak", b)
 }
 
-func tighten(path string) error {
-	st, err := os.Stat(path)
-	if err != nil {
-		return err
+// recovered reads path with read, falling back to its copy. The damaged file
+// is kept as path.broken.
+func recovered(path string, read func(string) error) (bool, error) {
+	err := read(path)
+	if st, serr := os.Stat(path); err == nil && serr == nil && st.Size() == 0 {
+		err = errors.New("the file is empty")
 	}
-	if st.Mode().Perm() != 0o600 {
-		return os.Chmod(path, 0o600)
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		return false, err // not there at all: a fresh start, or a wanted one
 	}
-	return nil
+	if read(path+".bak") != nil {
+		return false, read(path)
+	}
+	_ = os.Rename(path, path+".broken")
+	return true, nil
 }
 
 // RandomHex returns n random bytes, hex encoded.

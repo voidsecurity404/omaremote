@@ -86,3 +86,14 @@ export interface Settings {
 export interface SessionInfo { id: string; created: string; last_seen: string; elevated: boolean; agent: string; ip: string; current: boolean }
 
 export interface InputCaps { keyboard: boolean; pointer: boolean; click: boolean; hint?: string }
+
+export interface TaskRun { id: string; name: string; kind: 'shell' | 'claude' | 'process'; command: string; state: 'running' | 'done' | 'failed' | 'stopped' | 'lost'; exit_code: number; started: string; ended?: string; notify: boolean; output?: string }
+export interface Plan { id: string; name: string; kind: 'shell' | 'claude' | 'power'; command: string; time: string; date?: string; days: number[]; enabled: boolean; next?: string; last?: string }
+/** now is the computer's own clock. */
+export interface TaskList { plans: Plan[]; runs: TaskRun[]; now: string }
+
+export interface HistoryPoint { t: number; cpu: number; mem: number; temp?: number; bat?: number; rx: number; tx: number }
+
+export interface Check { id: string; level: 'ok' | 'warn' | 'err'; detail: string }
+export interface UpdateState { current: string; latest: string; available: boolean; possible: boolean; state: '' | 'downloading' | 'installing'; error: string; check_error: string }
+export interface ClaudeDir { path: string; recent: boolean }
